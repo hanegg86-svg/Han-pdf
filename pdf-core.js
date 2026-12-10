@@ -17,6 +17,9 @@ const AVAILABLE_FONTS = [
 
 const AVAILABLE_FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64];
 
+// Baseline ratio calibrated for Thai fonts (Ascent from top of 1.0 line-height box to text baseline)
+const BASELINE_RATIO = 0.80;
+
 const state = {
   pdfBytes: null,
   pdfDocProxy: null,
@@ -26,6 +29,8 @@ const state = {
   scale: 1.2,
   toolMode: 'text',        // 'pan' | 'text' | 'whiteout'
   prevModeBeforeSpace: null,
+  showGuidelines: true,    // Toggle for live alignment guidelines & baseline snap
+  pageTextBaselines: [],   // Sorted unique Y coordinates (in top-down PDF pt) of original text baselines
   activeColor: '#111827',
   activeFontSize: 16,
   activeFontFamily: 'Sarabun',
@@ -40,7 +45,7 @@ const state = {
     bytes: null,
     docProxy: null,
     fileName: '',
-    selectedPages: new Set(), // 1-based page numbers
+    selectedPages: new Set(),
   },
 };
 
@@ -205,12 +210,16 @@ async function detectFontFromCurrentPage(applySelection = false) {
   if (!state.pdfDocProxy) return;
   try {
     const page = await state.pdfDocProxy.getPage(state.currentPage);
+    const baseViewport = page.getViewport({ scale: 1.0 });
     const textContent = await page.getTextContent();
     const styles = textContent.styles || {};
     const items = textContent.items || [];
     const fontNames = Object.values(styles).map((st) => st.fontFamily).filter(Boolean);
 
+    // Extract original text baseline Y positions (top-down PDF pt) for magnetic baseline snapping
+    const rawBaselines = [];
     const sizeCounts = {};
+
     for (const item of items) {
       if (!item.str || !item.str.trim() || !Array.isArray(item.transform)) continue;
       const ptHeight = Math.hypot(item.transform[2], item.transform[3]) || Math.abs(item.transform[0]);
@@ -218,7 +227,26 @@ async function detectFontFromCurrentPage(applySelection = false) {
         const snapped = snapToNearestFontSize(ptHeight);
         sizeCounts[snapped] = (sizeCounts[snapped] || 0) + item.str.trim().length;
       }
+      // item.transform[5] is bottom-up PDF baseline Y
+      const pdfBottomUpY = item.transform[5];
+      if (typeof pdfBottomUpY === 'number') {
+        const topDownBaselineY = baseViewport.height - pdfBottomUpY;
+        if (topDownBaselineY > 0 && topDownBaselineY < baseViewport.height) {
+          rawBaselines.push(Math.round(topDownBaselineY * 10) / 10);
+        }
+      }
     }
+
+    // Deduplicate baselines within 1.5pt tolerance
+    rawBaselines.sort((a, b) => a - b);
+    const deduped = [];
+    for (const y of rawBaselines) {
+      if (deduped.length === 0 || Math.abs(y - deduped[deduped.length - 1]) > 1.5) {
+        deduped.push(y);
+      }
+    }
+    state.pageTextBaselines = deduped;
+
     const detectedSizeEntry = Object.entries(sizeCounts).sort((a, b) => b[1] - a[1])[0];
     const detectedSize = detectedSizeEntry ? Number(detectedSizeEntry[0]) : 16;
 
@@ -253,7 +281,7 @@ async function createSamplePdfBytes() {
   page1.drawText('PDF Studio - Sample Document', {
     x: 56, y: 774, size: 20, font: fontBold, color: rgb(0.12, 0.25, 0.65)
   });
-  page1.drawText('Page 1 of 2 | Add text, insert images, whiteout text, or organize pages.', {
+  page1.drawText('Page 1 of 2 | Use Guidelines to snap text baselines accurately.', {
     x: 56, y: 752, size: 11, font: fontReg, color: rgb(0.35, 0.42, 0.55)
   });
 
@@ -390,7 +418,6 @@ async function deletePdfPage(pageNumber) {
     pdfDoc.removePage(pageNumber - 1);
     const updatedBytes = await pdfDoc.save();
 
-    // Remove overlays on deleted page and shift subsequent page numbers down
     state.annotations = state.annotations
       .filter((a) => a.page !== pageNumber)
       .map((a) => (a.page > pageNumber ? { ...a, page: a.page - 1 } : a));
@@ -423,12 +450,11 @@ async function duplicatePdfPage(pageNumber) {
     const { PDFDocument } = PDFLib;
     const pdfDoc = await PDFDocument.load(state.pdfBytes);
     const [copiedPage] = await pdfDoc.copyPages(pdfDoc, [pageNumber - 1]);
-    const insertIndex = pageNumber; // right after pageNumber
+    const insertIndex = pageNumber;
     pdfDoc.insertPage(insertIndex, copiedPage);
     const updatedBytes = await pdfDoc.save();
     const newPageNum = insertIndex + 1;
 
-    // Shift items after pageNumber and clone overlays from pageNumber onto newPageNum
     const clonedAnns = [];
     for (const a of state.annotations) {
       if (a.page > pageNumber) a.page += 1;
@@ -471,7 +497,6 @@ async function duplicatePdfPage(pageNumber) {
 }
 
 async function movePdfPage(pageNumber, direction) {
-  // direction: -1 (move earlier) or +1 (move later)
   const targetPage = pageNumber + direction;
   if (!state.pdfBytes || targetPage < 1 || targetPage > state.totalPages) return;
 
@@ -555,7 +580,6 @@ async function importPagesFromExternalPdf() {
 
     const firstInsertedPageNum = insertStartIndex + 1;
 
-    // Shift existing overlays that were after the insertion point
     for (const a of state.annotations) {
       if (a.page >= firstInsertedPageNum) a.page += count;
     }
@@ -789,14 +813,15 @@ async function exportEditedPdf() {
       }
     }
 
-    // Layer 3: Text Annotations
+    // Layer 3: Text Annotations with exact Baseline alignment (1:1 parity with on-screen red baseline)
     for (const ann of state.annotations) {
       if (!ann.text.trim()) continue;
       const page = pages[ann.page - 1];
       if (!page) continue;
 
       const { height: pageHeight } = page.getSize();
-      const pdfY = pageHeight - ann.pdfY - ann.fontSize;
+      const baselineTopDownY = ann.pdfY + ann.fontSize * BASELINE_RATIO;
+      const pdfY = pageHeight - baselineTopDownY;
       const fontToUse = await resolveEmbeddedFont(ann.fontFamily || 'Sarabun', Boolean(ann.bold));
 
       try {

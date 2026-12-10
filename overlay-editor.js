@@ -21,6 +21,19 @@ function syncAllControlsUI() {
     b.classList.toggle('ring-blue-500', active);
   });
 
+  document.querySelectorAll('.toggle-guideline-btn').forEach((btn) => {
+    const isMobilePill = btn.closest('.fixed') !== null;
+    if (isMobilePill) {
+      btn.className = state.showGuidelines
+        ? 'toggle-guideline-btn lg:hidden inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500 text-white text-[11px] font-bold transition'
+        : 'toggle-guideline-btn lg:hidden inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white/10 text-slate-300 text-[11px] font-medium transition';
+    } else {
+      btn.className = state.showGuidelines
+        ? 'toggle-guideline-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition bg-amber-500 text-white shadow-xs'
+        : 'toggle-guideline-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition text-slate-700 hover:bg-white/70';
+    }
+  });
+
   const badgeDesktop = document.getElementById('selectedBadgeDesktop');
   if (badgeDesktop) {
     const hasSelText = state.annotations.some((a) => a.id === state.selectedId);
@@ -28,6 +41,139 @@ function syncAllControlsUI() {
     badgeDesktop.className = hasSelText
       ? 'text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full'
       : 'text-[11px] font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full';
+  }
+}
+
+// --- Alignment Guidelines & Magnetic Baseline Snap ---
+
+function getBaselineCandidatesForCurrentPage(excludeId = null) {
+  const candidates = [...(state.pageTextBaselines || [])];
+  for (const ann of state.annotations) {
+    if (ann.page === state.currentPage && ann.id !== excludeId) {
+      candidates.push(ann.pdfY + ann.fontSize * BASELINE_RATIO);
+    }
+  }
+  return candidates;
+}
+
+function snapBaselineY(rawTopPdfY, fontSize, excludeId = null) {
+  const rawBaseline = rawTopPdfY + fontSize * BASELINE_RATIO;
+  if (!state.showGuidelines) {
+    return { pdfY: Math.max(0, rawTopPdfY), baselineY: rawBaseline, snapped: false };
+  }
+
+  const candidates = getBaselineCandidatesForCurrentPage(excludeId);
+  const snapThresholdPt = 3.5;
+  let closestBaseline = null;
+  let minDiff = Infinity;
+
+  for (const cand of candidates) {
+    const diff = Math.abs(rawBaseline - cand);
+    if (diff <= snapThresholdPt && diff < minDiff) {
+      minDiff = diff;
+      closestBaseline = cand;
+    }
+  }
+
+  if (closestBaseline !== null) {
+    return {
+      pdfY: Math.max(0, closestBaseline - fontSize * BASELINE_RATIO),
+      baselineY: closestBaseline,
+      snapped: true,
+    };
+  }
+
+  return {
+    pdfY: Math.max(0, rawTopPdfY),
+    baselineY: rawBaseline,
+    snapped: false,
+  };
+}
+
+function updateLiveGuidelines(pdfX, baselinePdfY, snapped = false, labelText = '') {
+  const layer = document.getElementById('guidelineLayer');
+  const lineH = document.getElementById('guideLineH');
+  const lineV = document.getElementById('guideLineV');
+  const badge = document.getElementById('guideBadge');
+  if (!layer || !lineH || !lineV) return;
+
+  if (!state.showGuidelines || baselinePdfY === null) {
+    layer.classList.add('hidden');
+    lineH.classList.add('hidden');
+    lineV.classList.add('hidden');
+    return;
+  }
+
+  layer.classList.remove('hidden');
+  lineH.classList.remove('hidden');
+  lineH.style.top = `${baselinePdfY * state.scale}px`;
+  lineH.classList.toggle('snapped', Boolean(snapped));
+
+  if (badge) {
+    badge.textContent = labelText || (snapped ? 'ตรงระดับบรรทัดแล้ว ✓' : `ฐาน ${baselinePdfY.toFixed(1)} pt`);
+  }
+
+  if (typeof pdfX === 'number') {
+    lineV.classList.remove('hidden');
+    lineV.style.left = `${pdfX * state.scale}px`;
+  } else {
+    lineV.classList.add('hidden');
+  }
+}
+
+function hideLiveGuidelines() {
+  updateLiveGuidelines(null, null, false);
+}
+
+function refreshGuidelineForSelected() {
+  if (!state.showGuidelines || !state.selectedId) {
+    hideLiveGuidelines();
+    return;
+  }
+  const selAnn = state.annotations.find((a) => a.id === state.selectedId && a.page === state.currentPage);
+  if (selAnn) {
+    const baseY = selAnn.pdfY + selAnn.fontSize * BASELINE_RATIO;
+    const candidates = getBaselineCandidatesForCurrentPage(selAnn.id);
+    const isAligned = candidates.some((c) => Math.abs(c - baseY) < 0.6);
+    updateLiveGuidelines(selAnn.pdfX, baseY, isAligned);
+    return;
+  }
+  hideLiveGuidelines();
+}
+
+function nudgeSelectedItem(dxPt, dyPt) {
+  if (!state.selectedId) {
+    showToast('แตะเลือกข้อความ รูปภาพ หรือกรอบปิดทับก่อนขยับครับ');
+    return;
+  }
+
+  const ann = state.annotations.find((a) => a.id === state.selectedId);
+  if (ann) {
+    ann.pdfX = Math.max(0, Math.round((ann.pdfX + dxPt) * 10) / 10);
+    ann.pdfY = Math.max(0, Math.round((ann.pdfY + dyPt) * 10) / 10);
+    renderAnnotationsOverlay();
+    renderAnnotationSidebar();
+    scheduleSaveWorkspace();
+    return;
+  }
+
+  const img = state.images.find((i) => i.id === state.selectedId);
+  if (img) {
+    img.pdfX = Math.max(0, Math.round((img.pdfX + dxPt) * 10) / 10);
+    img.pdfY = Math.max(0, Math.round((img.pdfY + dyPt) * 10) / 10);
+    renderAnnotationsOverlay();
+    renderAnnotationSidebar();
+    scheduleSaveWorkspace();
+    return;
+  }
+
+  const wo = state.whiteouts.find((w) => w.id === state.selectedId);
+  if (wo) {
+    wo.pdfX = Math.max(0, Math.round((wo.pdfX + dxPt) * 10) / 10);
+    wo.pdfY = Math.max(0, Math.round((wo.pdfY + dyPt) * 10) / 10);
+    renderAnnotationsOverlay();
+    renderAnnotationSidebar();
+    scheduleSaveWorkspace();
   }
 }
 
@@ -42,10 +188,13 @@ function applyFontAndSizeSelection(family, isBold, fontSize = null) {
 
   const sel = state.annotations.find((a) => a.id === state.selectedId);
   if (sel) {
+    // Keep the exact same baseline Y when changing font size
+    const oldBaselineY = sel.pdfY + sel.fontSize * BASELINE_RATIO;
     sel.fontFamily = validFamily;
     sel.bold = state.activeBold;
     if (fontSize !== null && !Number.isNaN(Number(fontSize))) {
       sel.fontSize = state.activeFontSize;
+      sel.pdfY = Math.max(0, oldBaselineY - sel.fontSize * BASELINE_RATIO);
     }
     renderAnnotationsOverlay();
     renderAnnotationSidebar();
@@ -301,11 +450,12 @@ function renderAnnotationsOverlay() {
     annotationLayer.appendChild(imgBox);
   }
 
-  // Layer 3: Text annotations (top)
+  // Layer 3: Text annotations (top) — zero vertical padding so baseline matches PDF export 1:1
   const pageAnns = state.annotations.filter((a) => a.page === state.currentPage);
   for (const ann of pageAnns) {
+    const isSelected = ann.id === state.selectedId;
     const box = document.createElement('div');
-    box.className = `annotation-box rounded-md px-1.5 py-0.5 ${ann.id === state.selectedId ? 'selected' : ''}`;
+    box.className = `annotation-box rounded-xs ${isSelected ? 'selected' : ''}`;
     box.style.left = `${ann.pdfX * state.scale}px`;
     box.style.top = `${ann.pdfY * state.scale}px`;
 
@@ -317,12 +467,13 @@ function renderAnnotationsOverlay() {
     input.style.fontFamily = `'${ann.fontFamily || 'Sarabun'}', 'Inter', sans-serif`;
     input.style.fontWeight = ann.bold ? '700' : '400';
     input.style.fontSize = `${ann.fontSize * state.scale}px`;
+    input.style.height = `${ann.fontSize * state.scale}px`;
     input.style.color = ann.color;
-    input.style.width = `${Math.max(8, ann.text.length + 2)}ch`;
+    input.style.width = `${Math.max(6, ann.text.length + 1.5)}ch`;
 
     input.addEventListener('input', (e) => {
       ann.text = e.target.value;
-      input.style.width = `${Math.max(8, ann.text.length + 2)}ch`;
+      input.style.width = `${Math.max(6, ann.text.length + 1.5)}ch`;
       renderAnnotationSidebar();
       scheduleSaveWorkspace();
     });
@@ -333,19 +484,26 @@ function renderAnnotationsOverlay() {
       renderAnnotationSidebar();
       document.querySelectorAll('.annotation-box').forEach((b) => b.classList.remove('selected'));
       box.classList.add('selected');
+      refreshGuidelineForSelected();
     });
 
+    // Red dashed baseline marker right underneath text baseline
+    const baselineTick = document.createElement('div');
+    baselineTick.className = 'annotation-baseline-tick';
+    baselineTick.style.top = `${ann.fontSize * BASELINE_RATIO * state.scale}px`;
+    baselineTick.style.display = isSelected && state.showGuidelines ? 'block' : 'none';
+
     const dragPill = document.createElement('span');
-    dragPill.className = 'absolute -top-3.5 -left-1 px-1.5 h-5 rounded-full bg-blue-600 text-white text-[10px] font-semibold flex items-center gap-0.5 shadow-sm pointer-events-none';
-    dragPill.innerHTML = '&#10021; ย้าย';
-    dragPill.style.display = ann.id === state.selectedId ? 'flex' : 'none';
+    dragPill.className = 'absolute -top-5 left-0 px-1.5 h-4 rounded bg-blue-600 text-white text-[10px] font-semibold flex items-center gap-0.5 shadow-sm pointer-events-none';
+    dragPill.innerHTML = '&#10021; ลากย้าย';
+    dragPill.style.display = isSelected ? 'flex' : 'none';
 
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.innerHTML = '&times;';
     delBtn.title = 'ลบข้อความนี้';
-    delBtn.className = 'absolute -top-3.5 -right-3.5 w-7 h-7 rounded-full bg-rose-600 text-white text-sm font-bold leading-none flex items-center justify-center shadow-md hover:bg-rose-700';
-    delBtn.style.display = ann.id === state.selectedId ? 'flex' : 'none';
+    delBtn.className = 'absolute -top-5 -right-3 w-6 h-6 rounded-full bg-rose-600 text-white text-xs font-bold leading-none flex items-center justify-center shadow-md hover:bg-rose-700';
+    delBtn.style.display = isSelected ? 'flex' : 'none';
     delBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
     delBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -357,7 +515,10 @@ function renderAnnotationsOverlay() {
       state.selectedId = ann.id;
       syncStyleControlsToSelected(ann);
 
-      if (e.target === input) return;
+      if (e.target === input) {
+        refreshGuidelineForSelected();
+        return;
+      }
 
       box.setPointerCapture(e.pointerId);
       const startX = e.clientX;
@@ -368,10 +529,16 @@ function renderAnnotationsOverlay() {
       function onPointerMove(ev) {
         const dx = (ev.clientX - startX) / state.scale;
         const dy = (ev.clientY - startY) / state.scale;
-        ann.pdfX = Math.max(0, origPdfX + dx);
-        ann.pdfY = Math.max(0, origPdfY + dy);
+        const rawX = Math.max(0, origPdfX + dx);
+        const rawY = Math.max(0, origPdfY + dy);
+
+        const snapRes = snapBaselineY(rawY, ann.fontSize, ann.id);
+        ann.pdfX = rawX;
+        ann.pdfY = snapRes.pdfY;
+
         box.style.left = `${ann.pdfX * state.scale}px`;
         box.style.top = `${ann.pdfY * state.scale}px`;
+        updateLiveGuidelines(ann.pdfX, snapRes.baselineY, snapRes.snapped);
       }
 
       function onPointerUp() {
@@ -390,9 +557,12 @@ function renderAnnotationsOverlay() {
 
     box.appendChild(dragPill);
     box.appendChild(input);
+    box.appendChild(baselineTick);
     box.appendChild(delBtn);
     annotationLayer.appendChild(box);
   }
+
+  refreshGuidelineForSelected();
 }
 
 function buildLayersListDOM(containerEl, closeSheetOnSelect = false) {
@@ -590,7 +760,7 @@ function setToolMode(mode) {
     modeHintText.textContent = 'โหมดปิดทับ: ลากคลุมข้อความเดิมเพื่อสร้างกรอบสีขาวปิดทับ';
   } else {
     annotationLayer.classList.add('cursor-crosshair-add');
-    modeHintText.textContent = 'โหมดข้อความ: แตะหรือคลิกบนกระดาษเพื่อพิมพ์ข้อความ';
+    modeHintText.textContent = 'โหมดข้อความ: แตะหรือคลิกบนกระดาษ (เส้นแดงคือฐานตัวอักษร)';
   }
 }
 
@@ -619,7 +789,6 @@ async function renderPageManagerGrid() {
       isCurrent ? 'border-blue-600 ring-2 ring-blue-100' : 'border-slate-200 hover:border-slate-300'
     }`;
 
-    // Thumbnail Preview Wrapper
     const thumbWrap = document.createElement('div');
     thumbWrap.className = 'relative bg-slate-100 rounded-xl overflow-hidden flex items-center justify-center aspect-[3/4] cursor-pointer border border-slate-200';
     const canvas = document.createElement('canvas');
@@ -646,7 +815,6 @@ async function renderPageManagerGrid() {
       togglePageManagerModal(false);
     });
 
-    // Page Action Controls
     const actionsRow = document.createElement('div');
     actionsRow.className = 'flex items-center justify-between gap-1 pt-0.5';
 
@@ -716,7 +884,6 @@ async function renderPageManagerGrid() {
     card.appendChild(actionsRow);
     grid.appendChild(card);
 
-    // Render thumbnail asynchronously
     renderPageThumbnailToCanvas(state.pdfDocProxy, p, canvas, 150).catch(() => {});
   }
 }

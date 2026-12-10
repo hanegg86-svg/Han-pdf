@@ -26,29 +26,82 @@
       background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
       background-size: 16px 16px;
     }
+    /* Exact zero-vertical-padding text box for 1:1 Baseline parity with PDF export */
     .annotation-box {
       position: absolute;
+      padding: 0;
+      margin: 0;
       cursor: move;
       user-select: none;
       touch-action: none;
       transition: box-shadow 0.12s ease;
     }
     .annotation-box.selected {
-      outline: 2px solid #2563eb;
-      outline-offset: 2px;
-      background-color: rgba(255, 255, 255, 0.92);
-      box-shadow: 0 6px 16px rgba(37, 99, 235, 0.22);
-      z-index: 20;
+      outline: 1.5px solid #2563eb;
+      outline-offset: 1px;
+      background-color: rgba(255, 255, 255, 0.85);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.18);
+      z-index: 25;
     }
     .annotation-input {
+      display: block;
       background: transparent;
       border: none;
       outline: none;
+      padding: 0;
+      margin: 0;
       font-family: 'Sarabun', 'Inter', sans-serif;
-      line-height: 1.25;
-      min-width: 80px;
+      line-height: 1;
+      min-width: 60px;
       white-space: pre;
       cursor: text;
+    }
+    /* Internal baseline tick inside selected text box */
+    .annotation-baseline-tick {
+      position: absolute;
+      left: -6px;
+      right: -6px;
+      height: 1px;
+      border-bottom: 1.5px dashed #ef4444;
+      pointer-events: none;
+    }
+    /* Full-page Live Alignment Guideline Crosshairs */
+    .guide-line-h {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 0;
+      border-top: 1.5px dashed #ef4444;
+      pointer-events: none;
+      z-index: 30;
+    }
+    .guide-line-h.snapped {
+      border-top: 2px solid #10b981;
+    }
+    .guide-line-v {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 0;
+      border-left: 1px dashed rgba(37, 99, 235, 0.65);
+      pointer-events: none;
+      z-index: 30;
+    }
+    .guide-badge {
+      position: absolute;
+      right: 6px;
+      transform: translateY(-100%);
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      color: #ffffff;
+      background-color: #ef4444;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .guide-line-h.snapped .guide-badge {
+      background-color: #059669;
     }
     .image-box {
       position: absolute;
@@ -142,7 +195,7 @@
           <h1 class="text-sm font-bold text-slate-900 leading-tight truncate">PDF Studio</h1>
           <span id="saveStateBadge" class="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">บันทึกอัตโนมัติ</span>
         </div>
-        <p id="fileNameLabel" class="text-xs text-slate-500 truncate max-w-[115px] sm:max-w-[200px] lg:max-w-[240px]">sample-document.pdf</p>
+        <p id="fileNameLabel" class="text-xs text-slate-500 truncate max-w-[110px] sm:max-w-[190px] lg:max-w-[220px]">sample-document.pdf</p>
       </div>
     </div>
 
@@ -161,13 +214,17 @@
         <span>ปิดทับ</span>
       </button>
       <div class="h-4 w-px bg-slate-300 mx-0.5"></div>
+      <button type="button" class="toggle-guideline-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg transition bg-amber-500 text-white shadow-xs" title="เปิด/ปิดเส้นไกด์ไลน์และดูดระดับบรรทัดต้นฉบับ (กด G)">
+        <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
+        <span>ไกด์ไลน์</span>
+      </button>
       <button type="button" class="insert-image-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition text-sky-700 hover:bg-white" title="แทรกรูปภาพ PNG / JPG / WebP ลงในหน้านี้">
         <i data-lucide="image-plus" class="w-3.5 h-3.5 text-sky-600"></i>
-        <span>ใส่รูปภาพ</span>
+        <span>ใส่รูป</span>
       </button>
       <button type="button" class="open-page-manager-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition text-indigo-700 hover:bg-white" title="ตัดต่อหน้ากระดาษ: เพิ่มหน้า ลบหน้า ทำซ้ำ สลับหน้า หรือคัดลอกหน้าจากไฟล์อื่น">
         <i data-lucide="layout-grid" class="w-3.5 h-3.5 text-indigo-600"></i>
-        <span>จัดหน้า/ตัดต่อ</span>
+        <span>จัดหน้า</span>
       </button>
     </div>
 
@@ -227,27 +284,40 @@
       <!-- Dynamic Mode Instruction Pill -->
       <div id="modeHint" class="mb-3 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur-xs border border-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1.5 shadow-xs shrink-0 max-w-full">
         <i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5 text-blue-600 shrink-0"></i>
-        <span id="modeHintText" class="truncate">แตะหรือคลิกบนหน้ากระดาษเพื่อพิมพ์ข้อความ</span>
+        <span id="modeHintText" class="truncate">แตะหรือคลิกบนหน้ากระดาษเพื่อพิมพ์ข้อความ (เส้นแดงคือฐานตัวอักษร)</span>
       </div>
 
-      <!-- PDF Page Canvas + Interactive Overlay Layer -->
+      <!-- PDF Page Canvas + Interactive Overlay Layer + Guideline Layer -->
       <div id="pageContainer" class="relative bg-white shadow-xl border border-slate-300 rounded-xs overflow-hidden shrink-0 my-auto">
         <canvas id="pdfCanvas" class="block"></canvas>
         <div id="annotationLayer" class="absolute inset-0 cursor-crosshair-add"></div>
+        <!-- Live Guideline Crosshair Layer -->
+        <div id="guidelineLayer" class="absolute inset-0 pointer-events-none hidden">
+          <div id="guideLineH" class="guide-line-h hidden">
+            <span id="guideBadge" class="guide-badge">ฐานบรรทัด</span>
+          </div>
+          <div id="guideLineV" class="guide-line-v hidden"></div>
+        </div>
       </div>
     </main>
 
-    <!-- Floating Page, Page Manager & Zoom Pill -->
+    <!-- Floating Page, Guideline, Page Manager & Zoom Pill -->
     <div class="fixed lg:absolute bottom-[74px] lg:bottom-4 left-1/2 lg:left-6 -translate-x-1/2 lg:translate-x-0 z-20 flex items-center gap-1 bg-slate-900/90 backdrop-blur-md text-white px-2 py-1.5 rounded-full shadow-lg border border-white/10">
       <button type="button" class="prev-page-btn p-1.5 rounded-full hover:bg-white/15 active:bg-white/25 disabled:opacity-35 transition" title="หน้าก่อนหน้า">
         <i data-lucide="chevron-left" class="w-4 h-4"></i>
       </button>
-      <span class="page-indicator text-xs font-semibold px-1.5 min-w-[48px] text-center tabular-nums">1 / 1</span>
+      <span class="page-indicator text-xs font-semibold px-1.5 min-w-[46px] text-center tabular-nums">1 / 1</span>
       <button type="button" class="next-page-btn p-1.5 rounded-full hover:bg-white/15 active:bg-white/25 disabled:opacity-35 transition" title="หน้าถัดไป">
         <i data-lucide="chevron-right" class="w-4 h-4"></i>
       </button>
 
       <div class="h-4 w-px bg-white/20 mx-0.5"></div>
+
+      <!-- Mobile Guideline Toggle Button -->
+      <button type="button" class="toggle-guideline-btn lg:hidden inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-500 text-white text-[11px] font-bold transition" title="เปิด/ปิดเส้นไกด์ไลน์เทียบระดับบรรทัด">
+        <i data-lucide="ruler" class="w-3.5 h-3.5"></i>
+        <span>เส้นเล็ง</span>
+      </button>
 
       <!-- Open Page Manager / Organizer -->
       <button type="button" class="open-page-manager-btn inline-flex items-center gap-1 px-2 py-1 rounded-full hover:bg-white/15 active:bg-white/25 text-sky-300 text-[11px] font-semibold transition" title="ตัดต่อหน้ากระดาษ: เพิ่ม ลบ คัดลอกหน้าจากไฟล์อื่น">
@@ -339,14 +409,27 @@
           </div>
         </div>
 
-        <!-- Color Palette -->
-        <div>
-          <label class="block text-[11px] font-medium text-slate-500 mb-1.5">สีตัวอักษร</label>
-          <div class="flex items-center gap-2">
-            <button type="button" data-color="#111827" class="color-btn w-6 h-6 rounded-full bg-gray-900 ring-2 ring-offset-2 ring-blue-500 transition" title="สีดำ"></button>
-            <button type="button" data-color="#2563eb" class="color-btn w-6 h-6 rounded-full bg-blue-600 transition" title="สีน้ำเงิน"></button>
-            <button type="button" data-color="#dc2626" class="color-btn w-6 h-6 rounded-full bg-red-600 transition" title="สีแดง"></button>
-            <button type="button" data-color="#059669" class="color-btn w-6 h-6 rounded-full bg-emerald-600 transition" title="สีเขียว"></button>
+        <!-- Color & Fine Nudge Alignment Row -->
+        <div class="flex items-center justify-between gap-2 pt-0.5">
+          <div>
+            <label class="block text-[11px] font-medium text-slate-500 mb-1.5">สีตัวอักษร</label>
+            <div class="flex items-center gap-2">
+              <button type="button" data-color="#111827" class="color-btn w-6 h-6 rounded-full bg-gray-900 ring-2 ring-offset-2 ring-blue-500 transition" title="สีดำ"></button>
+              <button type="button" data-color="#2563eb" class="color-btn w-6 h-6 rounded-full bg-blue-600 transition" title="สีน้ำเงิน"></button>
+              <button type="button" data-color="#dc2626" class="color-btn w-6 h-6 rounded-full bg-red-600 transition" title="สีแดง"></button>
+              <button type="button" data-color="#059669" class="color-btn w-6 h-6 rounded-full bg-emerald-600 transition" title="สีเขียว"></button>
+            </div>
+          </div>
+
+          <!-- Micro Nudge Buttons (0.5 pt precision) -->
+          <div>
+            <label class="block text-[11px] font-medium text-slate-500 mb-1.5 text-right">ขยับทีละ 0.5pt</label>
+            <div class="flex items-center gap-1">
+              <button type="button" data-dx="-0.5" data-dy="0" class="nudge-btn w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700" title="เลื่อนซ้าย 0.5pt">&larr;</button>
+              <button type="button" data-dx="0" data-dy="-0.5" class="nudge-btn w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700" title="เลื่อนขึ้น 0.5pt">&uarr;</button>
+              <button type="button" data-dx="0" data-dy="0.5" class="nudge-btn w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700" title="เลื่อนลง 0.5pt">&darr;</button>
+              <button type="button" data-dx="0.5" data-dy="0" class="nudge-btn w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700" title="เลื่อนขวา 0.5pt">&rarr;</button>
+            </div>
           </div>
         </div>
       </div>
@@ -428,7 +511,6 @@
   <!-- Page Manager & Cross-File Merge Modal -->
   <div id="pageManagerModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs hidden items-end sm:items-center justify-center sm:p-4">
     <div class="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90dvh] flex flex-col overflow-hidden">
-      <!-- Modal Header -->
       <div class="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between bg-indigo-50/70 shrink-0">
         <div class="flex items-center gap-2">
           <i data-lucide="layout-grid" class="w-4 h-4 text-indigo-600"></i>
@@ -442,7 +524,6 @@
         </button>
       </div>
 
-      <!-- Action Toolbar inside Modal -->
       <div class="px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div class="flex flex-wrap items-center gap-2">
           <button id="pmAddBlankPageBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 shadow-2xs transition">
@@ -457,9 +538,7 @@
         <span class="text-xs font-medium text-slate-500">ทั้งหมด <b id="pmTotalPagesLabel" class="text-slate-800">1</b> หน้า</span>
       </div>
 
-      <!-- Modal Scrollable Content -->
       <div class="flex-1 overflow-y-auto p-4 space-y-5">
-        <!-- External PDF Page Picker Section (Hidden until user picks an external PDF) -->
         <div id="externalPickerSection" class="hidden rounded-2xl border-2 border-indigo-200 bg-indigo-50/40 p-3.5 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="min-w-0">
@@ -482,14 +561,12 @@
           </div>
         </div>
 
-        <!-- Current Document Pages Grid -->
         <div>
           <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wide mb-2.5">หน้ากระดาษในไฟล์ปัจจุบัน (คลิกเพื่อเปิดหน้านั้น)</h4>
           <div id="currentPagesGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3"></div>
         </div>
       </div>
 
-      <!-- Modal Footer -->
       <div class="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end shrink-0">
         <button id="donePageManagerBtn" type="button" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">
           เสร็จสิ้น
@@ -498,7 +575,7 @@
     </div>
   </div>
 
-  <!-- Mobile Bottom Sheet: Style & Typography -->
+  <!-- Mobile Bottom Sheet: Style, Typography & Fine Nudge -->
   <div id="styleBottomSheet" class="lg:hidden fixed inset-0 z-40 hidden">
     <div class="sheet-backdrop absolute inset-0 bg-slate-900/40 backdrop-blur-[1px]"></div>
     <div class="absolute bottom-0 inset-x-0 bg-white rounded-t-3xl shadow-2xl border-t border-slate-200 p-4 pb-7 space-y-4 max-h-[82dvh] overflow-y-auto">
@@ -570,13 +647,25 @@
         </div>
       </div>
 
-      <div>
-        <label class="block text-xs font-medium text-slate-600 mb-2">สีตัวอักษร</label>
-        <div class="flex items-center gap-3">
-          <button type="button" data-color="#111827" class="color-btn w-9 h-9 rounded-full bg-gray-900 ring-2 ring-offset-2 ring-blue-500 transition"></button>
-          <button type="button" data-color="#2563eb" class="color-btn w-9 h-9 rounded-full bg-blue-600 transition"></button>
-          <button type="button" data-color="#dc2626" class="color-btn w-9 h-9 rounded-full bg-red-600 transition"></button>
-          <button type="button" data-color="#059669" class="color-btn w-9 h-9 rounded-full bg-emerald-600 transition"></button>
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-2">สีตัวอักษร</label>
+          <div class="flex items-center gap-3">
+            <button type="button" data-color="#111827" class="color-btn w-8 h-8 rounded-full bg-gray-900 ring-2 ring-offset-2 ring-blue-500 transition"></button>
+            <button type="button" data-color="#2563eb" class="color-btn w-8 h-8 rounded-full bg-blue-600 transition"></button>
+            <button type="button" data-color="#dc2626" class="color-btn w-8 h-8 rounded-full bg-red-600 transition"></button>
+            <button type="button" data-color="#059669" class="color-btn w-8 h-8 rounded-full bg-emerald-600 transition"></button>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-600 mb-2 text-right">ขยับทีละ 0.5pt</label>
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-dx="-0.5" data-dy="0" class="nudge-btn w-9 h-9 rounded-xl border border-slate-200 bg-slate-50 active:bg-slate-200 text-sm font-bold text-slate-700">&larr;</button>
+            <button type="button" data-dx="0" data-dy="-0.5" class="nudge-btn w-9 h-9 rounded-xl border border-slate-200 bg-slate-50 active:bg-slate-200 text-sm font-bold text-slate-700">&uarr;</button>
+            <button type="button" data-dx="0" data-dy="0.5" class="nudge-btn w-9 h-9 rounded-xl border border-slate-200 bg-slate-50 active:bg-slate-200 text-sm font-bold text-slate-700">&darr;</button>
+            <button type="button" data-dx="0.5" data-dy="0" class="nudge-btn w-9 h-9 rounded-xl border border-slate-200 bg-slate-50 active:bg-slate-200 text-sm font-bold text-slate-700">&rarr;</button>
+          </div>
         </div>
       </div>
 

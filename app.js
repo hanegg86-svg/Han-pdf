@@ -104,15 +104,20 @@ window.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
-    // 3) Text Mode: Tap/Click to insert text box
+    // 3) Text Mode: Tap/Click to insert text box (aligning baseline to tap Y and snapping if near line)
     if (state.toolMode === 'text') {
+      const clickPdfX = startX / state.scale;
+      const clickPdfY = startY / state.scale;
+      const rawTopY = Math.max(0, clickPdfY - state.activeFontSize * BASELINE_RATIO);
+      const snapRes = snapBaselineY(rawTopY, state.activeFontSize, null);
+
       const id = 'ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
       const newAnn = {
         id,
         page: state.currentPage,
         text: 'ข้อความใหม่',
-        pdfX: startX / state.scale,
-        pdfY: startY / state.scale,
+        pdfX: clickPdfX,
+        pdfY: snapRes.pdfY,
         fontSize: state.activeFontSize,
         color: state.activeColor,
         fontFamily: state.activeFontFamily,
@@ -138,6 +143,25 @@ window.addEventListener('DOMContentLoaded', async () => {
   document.querySelectorAll('.mode-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       setToolMode(btn.dataset.mode);
+    });
+  });
+
+  // --- Toggle Guideline & Baseline Snap Buttons ---
+  document.querySelectorAll('.toggle-guideline-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.showGuidelines = !state.showGuidelines;
+      syncAllControlsUI();
+      renderAnnotationsOverlay();
+      showToast(state.showGuidelines ? 'เปิดเส้นไกด์ไลน์และดูดบรรทัดอัตโนมัติแล้ว' : 'ปิดเส้นไกด์ไลน์แล้ว');
+    });
+  });
+
+  // --- Fine Micro-Nudge Alignment Buttons (0.5 pt step) ---
+  document.querySelectorAll('.nudge-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dx = Number(btn.dataset.dx) || 0;
+      const dy = Number(btn.dataset.dy) || 0;
+      nudgeSelectedItem(dx, dy);
     });
   });
 
@@ -222,7 +246,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     await renderPageManagerGrid();
   });
 
-  // --- Keyboard Shortcuts for Notebook (H = Hand, T = Text, Spacebar = Temp Hand, Delete = Remove Selected) ---
+  // --- Keyboard Shortcuts for Notebook (H, T, G, Spacebar, Arrow Nudge, Delete) ---
   window.addEventListener('keydown', (e) => {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
 
@@ -234,6 +258,18 @@ window.addEventListener('DOMContentLoaded', async () => {
       setToolMode('pan');
     } else if (e.key === 't' || e.key === 'T') {
       setToolMode('text');
+    } else if (e.key === 'g' || e.key === 'G') {
+      state.showGuidelines = !state.showGuidelines;
+      syncAllControlsUI();
+      renderAnnotationsOverlay();
+      showToast(state.showGuidelines ? 'เปิดเส้นไกด์ไลน์แล้ว' : 'ปิดเส้นไกด์ไลน์แล้ว');
+    } else if (state.selectedId && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      e.preventDefault();
+      const step = e.shiftKey ? 2.0 : 0.5;
+      if (e.key === 'ArrowUp') nudgeSelectedItem(0, -step);
+      if (e.key === 'ArrowDown') nudgeSelectedItem(0, step);
+      if (e.key === 'ArrowLeft') nudgeSelectedItem(-step, 0);
+      if (e.key === 'ArrowRight') nudgeSelectedItem(step, 0);
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedId) {
       if (state.annotations.some((a) => a.id === state.selectedId)) {
         deleteAnnotation(state.selectedId);
@@ -444,6 +480,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   // --- App Startup & Workspace Restore ---
   preloadThaiFont();
   setToolMode('text');
+  syncAllControlsUI();
 
   const saved = await loadSavedWorkspace();
   if (saved && saved.pdfBytes) {
