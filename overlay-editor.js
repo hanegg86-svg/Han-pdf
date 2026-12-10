@@ -594,6 +594,205 @@ function setToolMode(mode) {
   }
 }
 
+// --- Page Manager Modal UI (Thumbnails, Reorder, Duplicate, Delete, Cross-File Copy) ---
+
+async function renderPageManagerGrid() {
+  const grid = document.getElementById('currentPagesGrid');
+  const totalLabel = document.getElementById('pmTotalPagesLabel');
+  const insertAfterLabel = document.getElementById('extInsertAfterLabel');
+  if (!grid || !state.pdfDocProxy) return;
+
+  if (totalLabel) totalLabel.textContent = String(state.totalPages);
+  if (insertAfterLabel) insertAfterLabel.textContent = String(state.currentPage);
+
+  grid.innerHTML = '';
+
+  for (let p = 1; p <= state.totalPages; p++) {
+    const isCurrent = p === state.currentPage;
+    const itemCount =
+      state.annotations.filter((a) => a.page === p).length +
+      state.whiteouts.filter((w) => w.page === p).length +
+      state.images.filter((img) => img.page === p).length;
+
+    const card = document.createElement('div');
+    card.className = `rounded-2xl border-2 p-2.5 flex flex-col gap-2 transition bg-white ${
+      isCurrent ? 'border-blue-600 ring-2 ring-blue-100' : 'border-slate-200 hover:border-slate-300'
+    }`;
+
+    // Thumbnail Preview Wrapper
+    const thumbWrap = document.createElement('div');
+    thumbWrap.className = 'relative bg-slate-100 rounded-xl overflow-hidden flex items-center justify-center aspect-[3/4] cursor-pointer border border-slate-200';
+    const canvas = document.createElement('canvas');
+    canvas.className = 'max-w-full max-h-full object-contain shadow-2xs';
+    thumbWrap.appendChild(canvas);
+
+    const pageBadge = document.createElement('span');
+    pageBadge.className = `absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold shadow-xs ${
+      isCurrent ? 'bg-blue-600 text-white' : 'bg-slate-900/80 text-white'
+    }`;
+    pageBadge.textContent = `หน้า ${p}`;
+    thumbWrap.appendChild(pageBadge);
+
+    if (itemCount > 0) {
+      const editBadge = document.createElement('span');
+      editBadge.className = 'absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-semibold shadow-xs';
+      editBadge.textContent = `${itemCount} แก้ไข`;
+      thumbWrap.appendChild(editBadge);
+    }
+
+    thumbWrap.addEventListener('click', async () => {
+      state.currentPage = p;
+      await renderCurrentPage();
+      togglePageManagerModal(false);
+    });
+
+    // Page Action Controls
+    const actionsRow = document.createElement('div');
+    actionsRow.className = 'flex items-center justify-between gap-1 pt-0.5';
+
+    const moveGroup = document.createElement('div');
+    moveGroup.className = 'flex items-center gap-1';
+
+    const moveLeftBtn = document.createElement('button');
+    moveLeftBtn.type = 'button';
+    moveLeftBtn.title = 'ย้ายไปหน้าก่อนหน้า';
+    moveLeftBtn.disabled = p <= 1;
+    moveLeftBtn.className = 'p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-30 text-xs font-bold';
+    moveLeftBtn.innerHTML = '&larr;';
+    moveLeftBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await movePdfPage(p, -1);
+      await renderPageManagerGrid();
+    });
+
+    const moveRightBtn = document.createElement('button');
+    moveRightBtn.type = 'button';
+    moveRightBtn.title = 'ย้ายไปหน้าถัดไป';
+    moveRightBtn.disabled = p >= state.totalPages;
+    moveRightBtn.className = 'p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-30 text-xs font-bold';
+    moveRightBtn.innerHTML = '&rarr;';
+    moveRightBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await movePdfPage(p, 1);
+      await renderPageManagerGrid();
+    });
+
+    moveGroup.appendChild(moveLeftBtn);
+    moveGroup.appendChild(moveRightBtn);
+
+    const editGroup = document.createElement('div');
+    editGroup.className = 'flex items-center gap-1';
+
+    const dupBtn = document.createElement('button');
+    dupBtn.type = 'button';
+    dupBtn.title = 'ทำซ้ำหน้านี้';
+    dupBtn.className = 'px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-semibold';
+    dupBtn.textContent = 'ทำซ้ำ';
+    dupBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await duplicatePdfPage(p);
+      await renderPageManagerGrid();
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.title = 'ลบหน้านี้ทิ้ง';
+    delBtn.disabled = state.totalPages <= 1;
+    delBtn.className = 'px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-semibold disabled:opacity-35';
+    delBtn.textContent = 'ลบ';
+    delBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await deletePdfPage(p);
+      await renderPageManagerGrid();
+    });
+
+    editGroup.appendChild(dupBtn);
+    editGroup.appendChild(delBtn);
+
+    actionsRow.appendChild(moveGroup);
+    actionsRow.appendChild(editGroup);
+
+    card.appendChild(thumbWrap);
+    card.appendChild(actionsRow);
+    grid.appendChild(card);
+
+    // Render thumbnail asynchronously
+    renderPageThumbnailToCanvas(state.pdfDocProxy, p, canvas, 150).catch(() => {});
+  }
+}
+
+function updateExternalSelectionUI() {
+  const countEl = document.getElementById('extSelectedCount');
+  const confirmBtn = document.getElementById('extConfirmCopyBtn');
+  const count = state.externalPdf.selectedPages.size;
+  if (countEl) countEl.textContent = String(count);
+  if (confirmBtn) confirmBtn.disabled = count === 0;
+}
+
+async function renderExternalPagesGrid() {
+  const section = document.getElementById('externalPickerSection');
+  const grid = document.getElementById('externalPagesGrid');
+  const nameLabel = document.getElementById('extFileNameLabel');
+  const { docProxy, fileName, selectedPages } = state.externalPdf;
+  if (!section || !grid || !docProxy) return;
+
+  section.classList.remove('hidden');
+  if (nameLabel) nameLabel.textContent = `${fileName} (${docProxy.numPages} หน้า)`;
+  grid.innerHTML = '';
+
+  for (let p = 1; p <= docProxy.numPages; p++) {
+    const isSelected = selectedPages.has(p);
+    const card = document.createElement('div');
+    card.className = `rounded-xl border-2 p-2 cursor-pointer transition flex flex-col gap-1.5 bg-white ${
+      isSelected ? 'border-indigo-600 ring-2 ring-indigo-200' : 'border-slate-200 hover:border-indigo-300'
+    }`;
+
+    const thumbWrap = document.createElement('div');
+    thumbWrap.className = 'relative bg-slate-100 rounded-lg overflow-hidden flex items-center justify-center aspect-[3/4] border border-slate-200';
+    const canvas = document.createElement('canvas');
+    canvas.className = 'max-w-full max-h-full object-contain';
+    thumbWrap.appendChild(canvas);
+
+    const checkBadge = document.createElement('span');
+    checkBadge.className = `absolute top-1.5 right-1.5 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold shadow-xs ${
+      isSelected ? 'bg-indigo-600 text-white' : 'bg-white/90 text-slate-400 border border-slate-300'
+    }`;
+    checkBadge.innerHTML = isSelected ? '&#10003;' : '';
+    thumbWrap.appendChild(checkBadge);
+
+    const label = document.createElement('div');
+    label.className = 'text-center text-[11px] font-semibold text-slate-700';
+    label.textContent = `หน้า ${p}`;
+
+    card.addEventListener('click', () => {
+      if (state.externalPdf.selectedPages.has(p)) {
+        state.externalPdf.selectedPages.delete(p);
+      } else {
+        state.externalPdf.selectedPages.add(p);
+      }
+      renderExternalPagesGrid();
+    });
+
+    card.appendChild(thumbWrap);
+    card.appendChild(label);
+    grid.appendChild(card);
+
+    renderPageThumbnailToCanvas(docProxy, p, canvas, 130).catch(() => {});
+  }
+
+  updateExternalSelectionUI();
+}
+
+async function togglePageManagerModal(open) {
+  const modal = document.getElementById('pageManagerModal');
+  if (!modal) return;
+  modal.classList.toggle('hidden', !open);
+  modal.classList.toggle('flex', open);
+  if (open) {
+    await renderPageManagerGrid();
+  }
+}
+
 function toggleBottomSheet(sheetEl, open) {
   if (!sheetEl) return;
   sheetEl.classList.toggle('hidden', !open);

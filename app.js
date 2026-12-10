@@ -5,6 +5,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   const dropZone = document.getElementById('dropZone');
   const fileInput = document.getElementById('fileInput');
   const imageFileInput = document.getElementById('imageFileInput');
+  const externalPdfInput = document.getElementById('externalPdfInput');
   const loadSampleBtn = document.getElementById('loadSampleBtn');
   const downloadBtn = document.getElementById('downloadBtn');
 
@@ -155,11 +156,70 @@ window.addEventListener('DOMContentLoaded', async () => {
     imageFileInput.value = '';
   });
 
-  // --- Add New Blank Page Buttons ---
-  document.querySelectorAll('.add-page-btn').forEach((btn) => {
+  // --- Page Manager Modal & Cross-File Page Copy ---
+  document.querySelectorAll('.open-page-manager-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      await addNewBlankPage();
+      await togglePageManagerModal(true);
     });
+  });
+
+  document.getElementById('closePageManagerBtn')?.addEventListener('click', () => {
+    togglePageManagerModal(false);
+  });
+
+  document.getElementById('donePageManagerBtn')?.addEventListener('click', () => {
+    togglePageManagerModal(false);
+  });
+
+  document.getElementById('pmAddBlankPageBtn')?.addEventListener('click', async () => {
+    await addNewBlankPage();
+    await renderPageManagerGrid();
+  });
+
+  document.getElementById('pmImportExternalBtn')?.addEventListener('click', () => {
+    externalPdfInput.click();
+  });
+
+  externalPdfInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const ok = await loadExternalPdfForMerge(file);
+      if (ok) {
+        await renderExternalPagesGrid();
+      }
+    }
+    externalPdfInput.value = '';
+  });
+
+  document.getElementById('extSelectAllBtn')?.addEventListener('click', async () => {
+    const doc = state.externalPdf.docProxy;
+    if (!doc) return;
+    if (state.externalPdf.selectedPages.size === doc.numPages) {
+      state.externalPdf.selectedPages.clear();
+    } else {
+      for (let p = 1; p <= doc.numPages; p++) {
+        state.externalPdf.selectedPages.add(p);
+      }
+    }
+    await renderExternalPagesGrid();
+  });
+
+  document.getElementById('extClosePickerBtn')?.addEventListener('click', () => {
+    state.externalPdf.bytes = null;
+    state.externalPdf.docProxy = null;
+    state.externalPdf.selectedPages.clear();
+    document.getElementById('externalPickerSection')?.classList.add('hidden');
+  });
+
+  document.getElementById('extConfirmCopyBtn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('extConfirmCopyBtn');
+    if (btn) btn.disabled = true;
+    await importPagesFromExternalPdf();
+    state.externalPdf.bytes = null;
+    state.externalPdf.docProxy = null;
+    state.externalPdf.selectedPages.clear();
+    document.getElementById('externalPickerSection')?.classList.add('hidden');
+    await renderPageManagerGrid();
   });
 
   // --- Keyboard Shortcuts for Notebook (H = Hand, T = Text, Spacebar = Temp Hand, Delete = Remove Selected) ---

@@ -36,6 +36,12 @@ const state = {
   selectedId: null,
   fontCache: {},
   renderTask: null,
+  externalPdf: {
+    bytes: null,
+    docProxy: null,
+    fileName: '',
+    selectedPages: new Set(), // 1-based page numbers
+  },
 };
 
 const FONT_URLS = {
@@ -247,7 +253,7 @@ async function createSamplePdfBytes() {
   page1.drawText('PDF Studio - Sample Document', {
     x: 56, y: 774, size: 20, font: fontBold, color: rgb(0.12, 0.25, 0.65)
   });
-  page1.drawText('Page 1 of 2 | Add text, insert images, whiteout text, or insert blank pages.', {
+  page1.drawText('Page 1 of 2 | Add text, insert images, whiteout text, or organize pages.', {
     x: 56, y: 752, size: 11, font: fontReg, color: rgb(0.35, 0.42, 0.55)
   });
 
@@ -279,7 +285,7 @@ async function createSamplePdfBytes() {
   page2.drawText('Page 2 - Additional Notes', {
     x: 56, y: 770, size: 18, font: fontBold, color: rgb(0.12, 0.25, 0.65)
   });
-  page2.drawText('Works seamlessly on both Smartphone touchscreens and Notebook browsers.', {
+  page2.drawText('Use the Page Manager to delete, duplicate, reorder, or copy pages from another PDF.', {
     x: 56, y: 742, size: 11, font: fontReg, color: rgb(0.35, 0.42, 0.55)
   });
 
@@ -297,6 +303,14 @@ async function computeFitWidthScale() {
   return Math.min(2.2, Math.max(0.45, Math.round(rawScale * 100) / 100));
 }
 
+async function reloadPdfProxyFromStateBytes() {
+  const loadingTask = pdfjsLib.getDocument({ data: state.pdfBytes.slice(0) });
+  state.pdfDocProxy = await loadingTask.promise;
+  state.totalPages = state.pdfDocProxy.numPages;
+  if (state.currentPage > state.totalPages) state.currentPage = state.totalPages;
+  if (state.currentPage < 1) state.currentPage = 1;
+}
+
 async function loadPdfFromBytes(bytes, fileName, restoredAnnotations = [], restoredWhiteouts = [], restoredImages = []) {
   try {
     state.pdfBytes = new Uint8Array(bytes);
@@ -307,9 +321,7 @@ async function loadPdfFromBytes(bytes, fileName, restoredAnnotations = [], resto
     state.selectedId = null;
     state.currentPage = 1;
 
-    const loadingTask = pdfjsLib.getDocument({ data: state.pdfBytes.slice(0) });
-    state.pdfDocProxy = await loadingTask.promise;
-    state.totalPages = state.pdfDocProxy.numPages;
+    await reloadPdfProxyFromStateBytes();
 
     const label = document.getElementById('fileNameLabel');
     if (label) label.textContent = fileName;
@@ -324,6 +336,8 @@ async function loadPdfFromBytes(bytes, fileName, restoredAnnotations = [], resto
   }
 }
 
+// --- Page Manipulation & Cross-File Merging ---
+
 async function addNewBlankPage() {
   if (!state.pdfBytes) return;
   try {
@@ -332,7 +346,6 @@ async function addNewBlankPage() {
     const pages = pdfDoc.getPages();
     const insertIndex = Math.min(Math.max(0, state.currentPage), pages.length);
 
-    // Match size of current page, fallback to A4 (595 x 842 pt)
     const refPage = pages[state.currentPage - 1] || pages[pages.length - 1];
     const { width, height } = refPage ? refPage.getSize() : { width: 595, height: 842 };
 
@@ -340,7 +353,6 @@ async function addNewBlankPage() {
     const updatedBytes = await pdfDoc.save();
     const newPageNumber = insertIndex + 1;
 
-    // Shift page numbers for existing items located after the inserted page
     for (const ann of state.annotations) {
       if (ann.page >= newPageNumber) ann.page += 1;
     }
@@ -352,20 +364,234 @@ async function addNewBlankPage() {
     }
 
     state.pdfBytes = new Uint8Array(updatedBytes);
-    const loadingTask = pdfjsLib.getDocument({ data: state.pdfBytes.slice(0) });
-    state.pdfDocProxy = await loadingTask.promise;
-    state.totalPages = state.pdfDocProxy.numPages;
+    await reloadPdfProxyFromStateBytes();
     state.currentPage = newPageNumber;
     state.selectedId = null;
 
     await renderCurrentPage();
     renderAnnotationSidebar();
     scheduleSaveWorkspace();
-    showToast(`เพิ่มหน้าใหม่ (หน้า ${newPageNumber} / ${state.totalPages}) เรียบร้อย`);
+    showToast(`เพิ่มหน้าเปล่า (หน้า ${newPageNumber} / ${state.totalPages}) เรียบร้อย`);
   } catch (err) {
     console.error(err);
     showToast('เกิดข้อผิดพลาดในการเพิ่มหน้ากระดาษ');
   }
+}
+
+async function deletePdfPage(pageNumber) {
+  if (!state.pdfBytes) return;
+  if (state.totalPages <= 1) {
+    showToast('ไม่สามารถลบหน้าสุดท้ายได้ (ต้องมีอย่างน้อย 1 หน้า)');
+    return;
+  }
+  try {
+    const { PDFDocument } = PDFLib;
+    const pdfDoc = await PDFDocument.load(state.pdfBytes);
+    pdfDoc.removePage(pageNumber - 1);
+    const updatedBytes = await pdfDoc.save();
+
+    // Remove overlays on deleted page and shift subsequent page numbers down
+    state.annotations = state.annotations
+      .filter((a) => a.page !== pageNumber)
+      .map((a) => (a.page > pageNumber ? { ...a, page: a.page - 1 } : a));
+
+    state.whiteouts = state.whiteouts
+      .filter((w) => w.page !== pageNumber)
+      .map((w) => (w.page > pageNumber ? { ...w, page: w.page - 1 } : w));
+
+    state.images = state.images
+      .filter((img) => img.page !== pageNumber)
+      .map((img) => (img.page > pageNumber ? { ...img, page: img.page - 1 } : img));
+
+    state.pdfBytes = new Uint8Array(updatedBytes);
+    state.selectedId = null;
+    await reloadPdfProxyFromStateBytes();
+
+    await renderCurrentPage();
+    renderAnnotationSidebar();
+    scheduleSaveWorkspace();
+    showToast(`ลบหน้าที่ ${pageNumber} เรียบร้อยแล้ว`);
+  } catch (err) {
+    console.error(err);
+    showToast('เกิดข้อผิดพลาดในการลบหน้ากระดาษ');
+  }
+}
+
+async function duplicatePdfPage(pageNumber) {
+  if (!state.pdfBytes) return;
+  try {
+    const { PDFDocument } = PDFLib;
+    const pdfDoc = await PDFDocument.load(state.pdfBytes);
+    const [copiedPage] = await pdfDoc.copyPages(pdfDoc, [pageNumber - 1]);
+    const insertIndex = pageNumber; // right after pageNumber
+    pdfDoc.insertPage(insertIndex, copiedPage);
+    const updatedBytes = await pdfDoc.save();
+    const newPageNum = insertIndex + 1;
+
+    // Shift items after pageNumber and clone overlays from pageNumber onto newPageNum
+    const clonedAnns = [];
+    for (const a of state.annotations) {
+      if (a.page > pageNumber) a.page += 1;
+      else if (a.page === pageNumber) {
+        clonedAnns.push({ ...a, id: 'ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), page: newPageNum });
+      }
+    }
+    state.annotations.push(...clonedAnns);
+
+    const clonedWhiteouts = [];
+    for (const w of state.whiteouts) {
+      if (w.page > pageNumber) w.page += 1;
+      else if (w.page === pageNumber) {
+        clonedWhiteouts.push({ ...w, id: 'wo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), page: newPageNum });
+      }
+    }
+    state.whiteouts.push(...clonedWhiteouts);
+
+    const clonedImages = [];
+    for (const img of state.images) {
+      if (img.page > pageNumber) img.page += 1;
+      else if (img.page === pageNumber) {
+        clonedImages.push({ ...img, id: 'img_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), page: newPageNum });
+      }
+    }
+    state.images.push(...clonedImages);
+
+    state.pdfBytes = new Uint8Array(updatedBytes);
+    await reloadPdfProxyFromStateBytes();
+    state.currentPage = newPageNum;
+
+    await renderCurrentPage();
+    renderAnnotationSidebar();
+    scheduleSaveWorkspace();
+    showToast(`ทำซ้ำหน้าที่ ${pageNumber} เป็นหน้าที่ ${newPageNum} แล้ว`);
+  } catch (err) {
+    console.error(err);
+    showToast('เกิดข้อผิดพลาดในการทำซ้ำหน้ากระดาษ');
+  }
+}
+
+async function movePdfPage(pageNumber, direction) {
+  // direction: -1 (move earlier) or +1 (move later)
+  const targetPage = pageNumber + direction;
+  if (!state.pdfBytes || targetPage < 1 || targetPage > state.totalPages) return;
+
+  try {
+    const { PDFDocument } = PDFLib;
+    const srcDoc = await PDFDocument.load(state.pdfBytes);
+    const newDoc = await PDFDocument.create();
+
+    const order = Array.from({ length: state.totalPages }, (_, i) => i + 1);
+    const idxA = pageNumber - 1;
+    const idxB = targetPage - 1;
+    [order[idxA], order[idxB]] = [order[idxB], order[idxA]];
+
+    const copiedPages = await newDoc.copyPages(srcDoc, order.map((p) => p - 1));
+    copiedPages.forEach((p) => newDoc.addPage(p));
+
+    const updatedBytes = await newDoc.save();
+
+    const swapPageNum = (p) => {
+      if (p === pageNumber) return targetPage;
+      if (p === targetPage) return pageNumber;
+      return p;
+    };
+
+    state.annotations.forEach((a) => (a.page = swapPageNum(a.page)));
+    state.whiteouts.forEach((w) => (w.page = swapPageNum(w.page)));
+    state.images.forEach((img) => (img.page = swapPageNum(img.page)));
+
+    state.pdfBytes = new Uint8Array(updatedBytes);
+    await reloadPdfProxyFromStateBytes();
+    state.currentPage = targetPage;
+
+    await renderCurrentPage();
+    renderAnnotationSidebar();
+    scheduleSaveWorkspace();
+    showToast(`สลับหน้าที่ ${pageNumber} ไปเป็นหน้าที่ ${targetPage} แล้ว`);
+  } catch (err) {
+    console.error(err);
+    showToast('เกิดข้อผิดพลาดในการสลับลำดับหน้า');
+  }
+}
+
+async function loadExternalPdfForMerge(file) {
+  try {
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    const loadingTask = pdfjsLib.getDocument({ data: bytes.slice(0) });
+    const docProxy = await loadingTask.promise;
+
+    state.externalPdf.bytes = bytes;
+    state.externalPdf.docProxy = docProxy;
+    state.externalPdf.fileName = file.name;
+    state.externalPdf.selectedPages = new Set([1]);
+    return true;
+  } catch (err) {
+    console.error(err);
+    showToast('ไม่สามารถอ่านไฟล์ PDF ที่เลือกได้');
+    return false;
+  }
+}
+
+async function importPagesFromExternalPdf() {
+  const { bytes, selectedPages, fileName } = state.externalPdf;
+  if (!state.pdfBytes || !bytes || selectedPages.size === 0) return;
+
+  try {
+    const { PDFDocument } = PDFLib;
+    const targetDoc = await PDFDocument.load(state.pdfBytes);
+    const externalDoc = await PDFDocument.load(bytes);
+
+    const sortedSelected = Array.from(selectedPages).sort((a, b) => a - b);
+    const zeroBasedIndices = sortedSelected.map((p) => p - 1);
+    const copiedPages = await targetDoc.copyPages(externalDoc, zeroBasedIndices);
+
+    const insertStartIndex = Math.min(Math.max(0, state.currentPage), targetDoc.getPageCount());
+    const count = copiedPages.length;
+
+    copiedPages.forEach((p, idx) => {
+      targetDoc.insertPage(insertStartIndex + idx, p);
+    });
+
+    const firstInsertedPageNum = insertStartIndex + 1;
+
+    // Shift existing overlays that were after the insertion point
+    for (const a of state.annotations) {
+      if (a.page >= firstInsertedPageNum) a.page += count;
+    }
+    for (const w of state.whiteouts) {
+      if (w.page >= firstInsertedPageNum) w.page += count;
+    }
+    for (const img of state.images) {
+      if (img.page >= firstInsertedPageNum) img.page += count;
+    }
+
+    const updatedBytes = await targetDoc.save();
+    state.pdfBytes = new Uint8Array(updatedBytes);
+    await reloadPdfProxyFromStateBytes();
+    state.currentPage = firstInsertedPageNum;
+    state.selectedId = null;
+
+    await renderCurrentPage();
+    renderAnnotationSidebar();
+    scheduleSaveWorkspace();
+    showToast(`คัดลอก ${count} หน้าจาก "${fileName}" มาแทรกเรียบร้อย!`);
+  } catch (err) {
+    console.error(err);
+    showToast('เกิดข้อผิดพลาดในการคัดลอกหน้าจากไฟล์อื่น');
+  }
+}
+
+async function renderPageThumbnailToCanvas(docProxy, pageNum, canvasEl, maxWidth = 150) {
+  const page = await docProxy.getPage(pageNum);
+  const baseVp = page.getViewport({ scale: 1.0 });
+  const thumbScale = maxWidth / baseVp.width;
+  const viewport = page.getViewport({ scale: thumbScale });
+
+  canvasEl.width = Math.floor(viewport.width);
+  canvasEl.height = Math.floor(viewport.height);
+  const ctx = canvasEl.getContext('2d');
+  await page.render({ canvasContext: ctx, viewport }).promise;
 }
 
 async function renderCurrentPage() {
@@ -418,7 +644,6 @@ function updatePageControls() {
   });
 }
 
-// Convert any browser image DataURL (PNG/JPG/WebP) to normalized PNG/JPEG bytes for pdf-lib
 async function prepareImageBytesForPdf(dataUrl) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -564,7 +789,7 @@ async function exportEditedPdf() {
       }
     }
 
-    // Layer 3: Text Annotations on top
+    // Layer 3: Text Annotations
     for (const ann of state.annotations) {
       if (!ann.text.trim()) continue;
       const page = pages[ann.page - 1];

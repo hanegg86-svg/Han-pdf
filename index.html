@@ -126,8 +126,9 @@
 </head>
 <body class="bg-slate-100 text-slate-800 h-[100dvh] flex flex-col overflow-hidden">
 
-  <!-- Hidden Image Picker Input -->
+  <!-- Hidden File Inputs -->
   <input id="imageFileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+  <input id="externalPdfInput" type="file" accept="application/pdf" class="hidden" />
 
   <!-- Top Header Bar -->
   <header class="bg-white border-b border-slate-200 px-3 lg:px-4 py-2 flex items-center justify-between gap-2 shrink-0 z-30 shadow-xs">
@@ -141,7 +142,7 @@
           <h1 class="text-sm font-bold text-slate-900 leading-tight truncate">PDF Studio</h1>
           <span id="saveStateBadge" class="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">บันทึกอัตโนมัติ</span>
         </div>
-        <p id="fileNameLabel" class="text-xs text-slate-500 truncate max-w-[120px] sm:max-w-[200px] lg:max-w-[240px]">sample-document.pdf</p>
+        <p id="fileNameLabel" class="text-xs text-slate-500 truncate max-w-[115px] sm:max-w-[200px] lg:max-w-[240px]">sample-document.pdf</p>
       </div>
     </div>
 
@@ -164,9 +165,9 @@
         <i data-lucide="image-plus" class="w-3.5 h-3.5 text-sky-600"></i>
         <span>ใส่รูปภาพ</span>
       </button>
-      <button type="button" class="add-page-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition text-indigo-700 hover:bg-white" title="เพิ่มหน้ากระดาษเปล่าแทรกต่อจากหน้าปัจจุบัน">
-        <i data-lucide="file-plus-2" class="w-3.5 h-3.5 text-indigo-600"></i>
-        <span>เพิ่มหน้า</span>
+      <button type="button" class="open-page-manager-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition text-indigo-700 hover:bg-white" title="ตัดต่อหน้ากระดาษ: เพิ่มหน้า ลบหน้า ทำซ้ำ สลับหน้า หรือคัดลอกหน้าจากไฟล์อื่น">
+        <i data-lucide="layout-grid" class="w-3.5 h-3.5 text-indigo-600"></i>
+        <span>จัดหน้า/ตัดต่อ</span>
       </button>
     </div>
 
@@ -236,22 +237,22 @@
       </div>
     </main>
 
-    <!-- Floating Page, Add Page & Zoom Pill -->
+    <!-- Floating Page, Page Manager & Zoom Pill -->
     <div class="fixed lg:absolute bottom-[74px] lg:bottom-4 left-1/2 lg:left-6 -translate-x-1/2 lg:translate-x-0 z-20 flex items-center gap-1 bg-slate-900/90 backdrop-blur-md text-white px-2 py-1.5 rounded-full shadow-lg border border-white/10">
       <button type="button" class="prev-page-btn p-1.5 rounded-full hover:bg-white/15 active:bg-white/25 disabled:opacity-35 transition" title="หน้าก่อนหน้า">
         <i data-lucide="chevron-left" class="w-4 h-4"></i>
       </button>
-      <span class="page-indicator text-xs font-semibold px-2 min-w-[50px] text-center tabular-nums">1 / 1</span>
+      <span class="page-indicator text-xs font-semibold px-1.5 min-w-[48px] text-center tabular-nums">1 / 1</span>
       <button type="button" class="next-page-btn p-1.5 rounded-full hover:bg-white/15 active:bg-white/25 disabled:opacity-35 transition" title="หน้าถัดไป">
         <i data-lucide="chevron-right" class="w-4 h-4"></i>
       </button>
 
       <div class="h-4 w-px bg-white/20 mx-0.5"></div>
 
-      <!-- Add Blank Page Button -->
-      <button type="button" class="add-page-btn inline-flex items-center gap-1 px-2 py-1 rounded-full hover:bg-white/15 active:bg-white/25 text-sky-300 text-[11px] font-semibold transition" title="เพิ่มหน้ากระดาษเปล่าแทรกต่อจากหน้านี้">
-        <i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i>
-        <span>+หน้า</span>
+      <!-- Open Page Manager / Organizer -->
+      <button type="button" class="open-page-manager-btn inline-flex items-center gap-1 px-2 py-1 rounded-full hover:bg-white/15 active:bg-white/25 text-sky-300 text-[11px] font-semibold transition" title="ตัดต่อหน้ากระดาษ: เพิ่ม ลบ คัดลอกหน้าจากไฟล์อื่น">
+        <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+        <span>จัดหน้า</span>
       </button>
 
       <div class="h-4 w-px bg-white/20 mx-0.5 lg:hidden"></div>
@@ -423,6 +424,79 @@
       <span class="ann-count-badge hidden absolute top-0.5 right-1 min-w-[15px] h-3.5 px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center">0</span>
     </button>
   </nav>
+
+  <!-- Page Manager & Cross-File Merge Modal -->
+  <div id="pageManagerModal" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs hidden items-end sm:items-center justify-center sm:p-4">
+    <div class="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90dvh] flex flex-col overflow-hidden">
+      <!-- Modal Header -->
+      <div class="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between bg-indigo-50/70 shrink-0">
+        <div class="flex items-center gap-2">
+          <i data-lucide="layout-grid" class="w-4 h-4 text-indigo-600"></i>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">จัดการและตัดต่อหน้ากระดาษ</h3>
+            <p class="text-[11px] text-slate-500">ลบหน้า ทำซ้ำ สลับลำดับ หรือคัดลอกหน้าจากไฟล์ PDF อื่นมาแทรก</p>
+          </div>
+        </div>
+        <button id="closePageManagerBtn" type="button" class="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Action Toolbar inside Modal -->
+      <div class="px-4 py-2.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="pmAddBlankPageBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 shadow-2xs transition">
+            <i data-lucide="file-plus-2" class="w-3.5 h-3.5 text-blue-600"></i>
+            <span>+ เพิ่มหน้าเปล่า</span>
+          </button>
+          <button id="pmImportExternalBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-xs font-semibold text-white shadow-2xs transition">
+            <i data-lucide="file-input" class="w-3.5 h-3.5"></i>
+            <span>คัดลอกหน้าจากไฟล์ PDF อื่น...</span>
+          </button>
+        </div>
+        <span class="text-xs font-medium text-slate-500">ทั้งหมด <b id="pmTotalPagesLabel" class="text-slate-800">1</b> หน้า</span>
+      </div>
+
+      <!-- Modal Scrollable Content -->
+      <div class="flex-1 overflow-y-auto p-4 space-y-5">
+        <!-- External PDF Page Picker Section (Hidden until user picks an external PDF) -->
+        <div id="externalPickerSection" class="hidden rounded-2xl border-2 border-indigo-200 bg-indigo-50/40 p-3.5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0">
+              <span class="inline-block px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold mb-0.5">เลือกหน้าจากไฟล์ภายนอก</span>
+              <h4 id="extFileNameLabel" class="text-xs font-bold text-slate-900 truncate">external.pdf</h4>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="extSelectAllBtn" type="button" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-50">เลือกทั้งหมด</button>
+              <button id="extClosePickerBtn" type="button" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-rose-600 hover:bg-rose-50">ยกเลิก</button>
+            </div>
+          </div>
+
+          <div id="externalPagesGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3"></div>
+
+          <div class="pt-2 border-t border-indigo-200/70 flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs text-slate-600">เลือกแล้ว <b id="extSelectedCount" class="text-indigo-700">0</b> หน้า (จะแทรกต่อจากหน้า <b id="extInsertAfterLabel">1</b>)</span>
+            <button id="extConfirmCopyBtn" type="button" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs disabled:opacity-40 transition" disabled>
+              คัดลอกหน้าที่เลือกมาแทรก
+            </button>
+          </div>
+        </div>
+
+        <!-- Current Document Pages Grid -->
+        <div>
+          <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wide mb-2.5">หน้ากระดาษในไฟล์ปัจจุบัน (คลิกเพื่อเปิดหน้านั้น)</h4>
+          <div id="currentPagesGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3"></div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end shrink-0">
+        <button id="donePageManagerBtn" type="button" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">
+          เสร็จสิ้น
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- Mobile Bottom Sheet: Style & Typography -->
   <div id="styleBottomSheet" class="lg:hidden fixed inset-0 z-40 hidden">
