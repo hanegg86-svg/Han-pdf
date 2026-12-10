@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>PDF Studio Prototype (PDF.js + pdf-lib)</title>
+  <title>PDF Studio (PDF.js + pdf-lib)</title>
   <meta name="theme-color" content="#2563eb" />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icon.png" />
@@ -38,7 +38,7 @@
       outline-offset: 2px;
       background-color: rgba(255, 255, 255, 0.92);
       box-shadow: 0 6px 16px rgba(37, 99, 235, 0.22);
-      z-index: 15;
+      z-index: 20;
     }
     .annotation-input {
       background: transparent;
@@ -49,6 +49,35 @@
       min-width: 80px;
       white-space: pre;
       cursor: text;
+    }
+    .image-box {
+      position: absolute;
+      cursor: move;
+      user-select: none;
+      touch-action: none;
+    }
+    .image-box.selected {
+      outline: 2px solid #0284c7;
+      outline-offset: 2px;
+      box-shadow: 0 6px 16px rgba(2, 132, 199, 0.22);
+      z-index: 15;
+    }
+    .image-resize-handle {
+      position: absolute;
+      right: -12px;
+      bottom: -12px;
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      background-color: #0284c7;
+      color: #ffffff;
+      border: 2px solid #ffffff;
+      cursor: nwse-resize;
+      touch-action: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
     }
     .cursor-crosshair-add {
       cursor: crosshair;
@@ -82,7 +111,6 @@
       border: 1.5px dashed #ef4444;
       pointer-events: none;
     }
-    /* Custom scrollbar for desktop */
     ::-webkit-scrollbar {
       width: 6px;
       height: 6px;
@@ -98,7 +126,10 @@
 </head>
 <body class="bg-slate-100 text-slate-800 h-[100dvh] flex flex-col overflow-hidden">
 
-  <!-- Top Header Bar (Responsive for Mobile & Notebook) -->
+  <!-- Hidden Image Picker Input -->
+  <input id="imageFileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+
+  <!-- Top Header Bar -->
   <header class="bg-white border-b border-slate-200 px-3 lg:px-4 py-2 flex items-center justify-between gap-2 shrink-0 z-30 shadow-xs">
     <!-- Brand & File Info -->
     <div class="flex items-center gap-2.5 min-w-0">
@@ -110,27 +141,36 @@
           <h1 class="text-sm font-bold text-slate-900 leading-tight truncate">PDF Studio</h1>
           <span id="saveStateBadge" class="hidden sm:inline-block text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">บันทึกอัตโนมัติ</span>
         </div>
-        <p id="fileNameLabel" class="text-xs text-slate-500 truncate max-w-[130px] sm:max-w-[220px] lg:max-w-[260px]">sample-document.pdf</p>
+        <p id="fileNameLabel" class="text-xs text-slate-500 truncate max-w-[120px] sm:max-w-[200px] lg:max-w-[240px]">sample-document.pdf</p>
       </div>
     </div>
 
-    <!-- Desktop Primary Tools (Hidden on Mobile, shown on lg+) -->
-    <div class="hidden lg:flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
-      <button type="button" data-mode="pan" class="mode-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition text-slate-700 hover:bg-white/70" title="โหมดเลื่อนหน้ากระดาษ (กด H หรือ Spacebar ค้าง)">
+    <!-- Desktop Primary Tools (lg+) -->
+    <div class="hidden lg:flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+      <button type="button" data-mode="pan" class="mode-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition text-slate-700 hover:bg-white/70" title="โหมดรูปมือสำหรับเลื่อนหน้ากระดาษ (กด H หรือ Spacebar ค้าง)">
         <i data-lucide="hand" class="w-3.5 h-3.5"></i>
         <span>เลื่อนหน้า</span>
       </button>
-      <button type="button" data-mode="text" class="mode-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition bg-blue-600 text-white shadow-xs" title="คลิกบนหน้ากระดาษเพื่อเพิ่มข้อความ">
+      <button type="button" data-mode="text" class="mode-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition bg-blue-600 text-white shadow-xs" title="คลิกบนหน้ากระดาษเพื่อเพิ่มข้อความ (กด T)">
         <i data-lucide="type" class="w-3.5 h-3.5"></i>
-        <span>เพิ่มข้อความ</span>
+        <span>ข้อความ</span>
       </button>
-      <button type="button" data-mode="whiteout" class="mode-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition text-slate-700 hover:bg-white/70" title="ลากกรอบสีขาวปิดทับข้อความเดิม">
+      <button type="button" data-mode="whiteout" class="mode-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition text-slate-700 hover:bg-white/70" title="ลากกรอบสีขาวปิดทับข้อความเดิม">
         <i data-lucide="eraser" class="w-3.5 h-3.5 text-rose-500"></i>
         <span>ปิดทับ</span>
       </button>
+      <div class="h-4 w-px bg-slate-300 mx-0.5"></div>
+      <button type="button" class="insert-image-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition text-sky-700 hover:bg-white" title="แทรกรูปภาพ PNG / JPG / WebP ลงในหน้านี้">
+        <i data-lucide="image-plus" class="w-3.5 h-3.5 text-sky-600"></i>
+        <span>ใส่รูปภาพ</span>
+      </button>
+      <button type="button" class="add-page-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition text-indigo-700 hover:bg-white" title="เพิ่มหน้ากระดาษเปล่าแทรกต่อจากหน้าปัจจุบัน">
+        <i data-lucide="file-plus-2" class="w-3.5 h-3.5 text-indigo-600"></i>
+        <span>เพิ่มหน้า</span>
+      </button>
     </div>
 
-    <!-- Right Actions: File, AI, Page/Zoom (Desktop), Export -->
+    <!-- Right Actions -->
     <div class="flex items-center gap-1.5 sm:gap-2">
       <!-- Upload PDF -->
       <label class="inline-flex items-center gap-1.5 px-2.5 py-2 lg:py-1.5 text-xs font-medium rounded-xl lg:rounded-lg border border-slate-200 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 cursor-pointer transition" title="อัปโหลดไฟล์ PDF">
@@ -162,7 +202,7 @@
         <button type="button" class="zoom-out-btn p-1.5 rounded hover:bg-white text-slate-600" title="ย่อ">
           <i data-lucide="zoom-out" class="w-3.5 h-3.5"></i>
         </button>
-        <button type="button" class="fit-width-btn px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white rounded min-w-[54px] text-center" title="คลิกเพื่อปรับขนาดพอดีหน้าจอ">
+        <button type="button" class="fit-width-btn px-2 py-1 text-xs font-medium text-slate-700 hover:bg-white rounded min-w-[52px] text-center" title="คลิกเพื่อปรับขนาดพอดีหน้าจอ">
           <span class="zoom-label">120%</span>
         </button>
         <button type="button" class="zoom-in-btn p-1.5 rounded hover:bg-white text-slate-600" title="ขยาย">
@@ -185,25 +225,33 @@
     <main id="dropZone" class="flex-1 pdf-stage-bg overflow-auto p-3 sm:p-6 pb-28 lg:pb-6 flex flex-col items-center relative select-none">
       <!-- Dynamic Mode Instruction Pill -->
       <div id="modeHint" class="mb-3 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur-xs border border-slate-200 text-slate-700 text-xs font-medium flex items-center gap-1.5 shadow-xs shrink-0 max-w-full">
-        <i id="modeHintIcon" data-lucide="mouse-pointer-click" class="w-3.5 h-3.5 text-blue-600 shrink-0"></i>
+        <i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5 text-blue-600 shrink-0"></i>
         <span id="modeHintText" class="truncate">แตะหรือคลิกบนหน้ากระดาษเพื่อพิมพ์ข้อความ</span>
       </div>
 
-      <!-- PDF Page Canvas + Interactive Annotation Layer -->
+      <!-- PDF Page Canvas + Interactive Overlay Layer -->
       <div id="pageContainer" class="relative bg-white shadow-xl border border-slate-300 rounded-xs overflow-hidden shrink-0 my-auto">
         <canvas id="pdfCanvas" class="block"></canvas>
         <div id="annotationLayer" class="absolute inset-0 cursor-crosshair-add"></div>
       </div>
     </main>
 
-    <!-- Floating Page & Zoom Pill (Visible on Mobile/Tablet & Desktop bottom-left) -->
+    <!-- Floating Page, Add Page & Zoom Pill -->
     <div class="fixed lg:absolute bottom-[74px] lg:bottom-4 left-1/2 lg:left-6 -translate-x-1/2 lg:translate-x-0 z-20 flex items-center gap-1 bg-slate-900/90 backdrop-blur-md text-white px-2 py-1.5 rounded-full shadow-lg border border-white/10">
       <button type="button" class="prev-page-btn p-1.5 rounded-full hover:bg-white/15 active:bg-white/25 disabled:opacity-35 transition" title="หน้าก่อนหน้า">
         <i data-lucide="chevron-left" class="w-4 h-4"></i>
       </button>
-      <span class="page-indicator text-xs font-semibold px-2 min-w-[52px] text-center tabular-nums">1 / 1</span>
+      <span class="page-indicator text-xs font-semibold px-2 min-w-[50px] text-center tabular-nums">1 / 1</span>
       <button type="button" class="next-page-btn p-1.5 rounded-full hover:bg-white/15 active:bg-white/25 disabled:opacity-35 transition" title="หน้าถัดไป">
         <i data-lucide="chevron-right" class="w-4 h-4"></i>
+      </button>
+
+      <div class="h-4 w-px bg-white/20 mx-0.5"></div>
+
+      <!-- Add Blank Page Button -->
+      <button type="button" class="add-page-btn inline-flex items-center gap-1 px-2 py-1 rounded-full hover:bg-white/15 active:bg-white/25 text-sky-300 text-[11px] font-semibold transition" title="เพิ่มหน้ากระดาษเปล่าแทรกต่อจากหน้านี้">
+        <i data-lucide="file-plus-2" class="w-3.5 h-3.5"></i>
+        <span>+หน้า</span>
       </button>
 
       <div class="h-4 w-px bg-white/20 mx-0.5 lg:hidden"></div>
@@ -212,7 +260,7 @@
       <button type="button" class="zoom-out-btn lg:hidden p-1.5 rounded-full hover:bg-white/15 active:bg-white/25 transition" title="ย่อ">
         <i data-lucide="minus" class="w-3.5 h-3.5"></i>
       </button>
-      <button type="button" class="fit-width-btn lg:hidden px-2 py-1 rounded-full hover:bg-white/15 active:bg-white/25 text-[11px] font-medium tabular-nums" title="พอดีความกว้างจอ">
+      <button type="button" class="fit-width-btn lg:hidden px-1.5 py-1 rounded-full hover:bg-white/15 active:bg-white/25 text-[11px] font-medium tabular-nums" title="พอดีความกว้างจอ">
         <span class="zoom-label">100%</span>
       </button>
       <button type="button" class="zoom-in-btn lg:hidden p-1.5 rounded-full hover:bg-white/15 active:bg-white/25 transition" title="ขยาย">
@@ -220,7 +268,7 @@
       </button>
     </div>
 
-    <!-- Desktop Right Inspector Sidebar (Notebook / Desktop lg+) -->
+    <!-- Desktop Right Inspector Sidebar (lg+) -->
     <aside class="hidden lg:flex w-80 bg-white border-l border-slate-200 flex-col shrink-0 z-10">
       <!-- Typography & Style Card -->
       <div class="p-3.5 border-b border-slate-200 space-y-3 bg-slate-50/60">
@@ -331,42 +379,48 @@
   </div>
 
   <!-- Mobile Bottom Navigation Toolbar (< lg) -->
-  <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-1.5 py-1.5 flex items-center justify-around shadow-[0_-4px_12px_rgba(15,23,42,0.06)]">
+  <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-1 py-1.5 flex items-center justify-around shadow-[0_-4px_12px_rgba(15,23,42,0.06)]">
     <!-- Hand / Pan Mode -->
-    <button type="button" data-mode="pan" class="mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-2.5 rounded-xl text-slate-600 transition min-w-[54px]">
-      <i data-lucide="hand" class="w-5 h-5"></i>
+    <button type="button" data-mode="pan" class="mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-xl text-slate-600 transition min-w-[46px]">
+      <i data-lucide="hand" class="w-4 h-4"></i>
       <span class="text-[10px] font-medium">เลื่อนจอ</span>
     </button>
 
     <!-- Add Text Mode -->
-    <button type="button" data-mode="text" class="mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-2.5 rounded-xl bg-blue-600 text-white shadow-xs transition min-w-[54px]">
-      <i data-lucide="type" class="w-5 h-5"></i>
+    <button type="button" data-mode="text" class="mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-xl bg-blue-600 text-white shadow-xs transition min-w-[46px]">
+      <i data-lucide="type" class="w-4 h-4"></i>
       <span class="text-[10px] font-medium">ข้อความ</span>
     </button>
 
     <!-- Whiteout Mode -->
-    <button type="button" data-mode="whiteout" class="mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-2.5 rounded-xl text-slate-600 transition min-w-[54px]">
-      <i data-lucide="eraser" class="w-5 h-5"></i>
+    <button type="button" data-mode="whiteout" class="mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-xl text-slate-600 transition min-w-[46px]">
+      <i data-lucide="eraser" class="w-4 h-4"></i>
       <span class="text-[10px] font-medium">ปิดทับ</span>
     </button>
 
+    <!-- Insert Image -->
+    <button type="button" class="insert-image-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition min-w-[46px]">
+      <i data-lucide="image-plus" class="w-4 h-4 text-sky-600"></i>
+      <span class="text-[10px] font-medium">ใส่รูป</span>
+    </button>
+
     <!-- Open Style Bottom Sheet -->
-    <button id="openStyleSheetBtn" type="button" class="flex flex-col items-center justify-center gap-0.5 py-1.5 px-2.5 rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition min-w-[54px]">
-      <i data-lucide="sliders-horizontal" class="w-5 h-5 text-indigo-600"></i>
-      <span class="text-[10px] font-medium">ฟอนต์/สี</span>
+    <button id="openStyleSheetBtn" type="button" class="flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition min-w-[46px]">
+      <i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-600"></i>
+      <span class="text-[10px] font-medium">ฟอนต์</span>
     </button>
 
     <!-- Open AI Modal -->
-    <button id="openAiSheetBtn" type="button" class="flex flex-col items-center justify-center gap-0.5 py-1.5 px-2.5 rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition min-w-[54px]">
-      <i data-lucide="wand-2" class="w-5 h-5 text-violet-600"></i>
-      <span class="text-[10px] font-medium">AI ฟอนต์</span>
+    <button id="openAiSheetBtn" type="button" class="flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition min-w-[46px]">
+      <i data-lucide="wand-2" class="w-4 h-4 text-violet-600"></i>
+      <span class="text-[10px] font-medium">AI</span>
     </button>
 
     <!-- Open Layers Bottom Sheet -->
-    <button id="openLayersSheetBtn" type="button" class="relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-2.5 rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition min-w-[54px]">
-      <i data-lucide="layers" class="w-5 h-5 text-slate-700"></i>
+    <button id="openLayersSheetBtn" type="button" class="relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition min-w-[46px]">
+      <i data-lucide="layers" class="w-4 h-4 text-slate-700"></i>
       <span class="text-[10px] font-medium">รายการ</span>
-      <span class="ann-count-badge hidden absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center">0</span>
+      <span class="ann-count-badge hidden absolute top-0.5 right-1 min-w-[15px] h-3.5 px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center">0</span>
     </button>
   </nav>
 
@@ -521,1263 +575,9 @@
   <!-- Toast Notification -->
   <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900/95 text-white text-xs font-medium shadow-lg opacity-0 pointer-events-none transition-opacity duration-200 whitespace-nowrap max-w-[92vw] truncate"></div>
 
-  <script>
-    if (typeof pdfjsLib !== 'undefined') {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
-    }
-
-    const AVAILABLE_FONTS = [
-      'Sarabun',
-      'Noto Serif Thai',
-      'Charmonman',
-      'Prompt',
-      'Kanit',
-      'IBM Plex Sans Thai',
-      'Mitr',
-      'Sriracha',
-      'Chakra Petch',
-    ];
-
-    const AVAILABLE_FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64];
-
-    const state = {
-      pdfBytes: null,
-      pdfDocProxy: null,
-      fileName: 'sample-document.pdf',
-      currentPage: 1,
-      totalPages: 1,
-      scale: 1.2,
-      toolMode: 'text',        // 'pan' | 'text' | 'whiteout'
-      prevModeBeforeSpace: null,
-      activeColor: '#111827',
-      activeFontSize: 16,
-      activeFontFamily: 'Sarabun',
-      activeBold: false,
-      annotations: [],
-      whiteouts: [],
-      selectedId: null,
-      fontCache: {},
-      renderTask: null,
-    };
-
-    const el = {
-      fileInput: document.getElementById('fileInput'),
-      loadSampleBtn: document.getElementById('loadSampleBtn'),
-      fileNameLabel: document.getElementById('fileNameLabel'),
-      saveStateBadge: document.getElementById('saveStateBadge'),
-      modeBtns: document.querySelectorAll('.mode-btn'),
-      fontFamilySelects: document.querySelectorAll('.font-family-select'),
-      fontSizeSelects: document.querySelectorAll('.font-size-select'),
-      boldToggleBtns: document.querySelectorAll('.bold-toggle-btn'),
-      colorBtns: document.querySelectorAll('.color-btn'),
-      autoMatchFontDesktopBtn: document.getElementById('autoMatchFontDesktopBtn'),
-      autoMatchFontMobileBtn: document.getElementById('autoMatchFontMobileBtn'),
-      aiFontDesktopBtn: document.getElementById('aiFontDesktopBtn'),
-      openAiSheetBtn: document.getElementById('openAiSheetBtn'),
-      openStyleSheetBtn: document.getElementById('openStyleSheetBtn'),
-      openLayersSheetBtn: document.getElementById('openLayersSheetBtn'),
-      styleBottomSheet: document.getElementById('styleBottomSheet'),
-      layersBottomSheet: document.getElementById('layersBottomSheet'),
-      aiModal: document.getElementById('aiModal'),
-      closeAiModalBtn: document.getElementById('closeAiModalBtn'),
-      cancelAiModalBtn: document.getElementById('cancelAiModalBtn'),
-      aiTargetContextInput: document.getElementById('aiTargetContextInput'),
-      geminiKeyInput: document.getElementById('geminiKeyInput'),
-      runAiFontBtn: document.getElementById('runAiFontBtn'),
-      aiResultBox: document.getElementById('aiResultBox'),
-      prevPageBtns: document.querySelectorAll('.prev-page-btn'),
-      nextPageBtns: document.querySelectorAll('.next-page-btn'),
-      pageIndicators: document.querySelectorAll('.page-indicator'),
-      zoomOutBtns: document.querySelectorAll('.zoom-out-btn'),
-      zoomInBtns: document.querySelectorAll('.zoom-in-btn'),
-      fitWidthBtns: document.querySelectorAll('.fit-width-btn'),
-      zoomLabels: document.querySelectorAll('.zoom-label'),
-      downloadBtn: document.getElementById('downloadBtn'),
-      dropZone: document.getElementById('dropZone'),
-      pdfCanvas: document.getElementById('pdfCanvas'),
-      annotationLayer: document.getElementById('annotationLayer'),
-      annotationListDesktop: document.getElementById('annotationListDesktop'),
-      annotationListMobile: document.getElementById('annotationListMobile'),
-      annCounts: document.querySelectorAll('.ann-count'),
-      annCountBadges: document.querySelectorAll('.ann-count-badge'),
-      clearAllBtns: document.querySelectorAll('.clear-all-btn'),
-      detectedFontBadges: document.querySelectorAll('.detected-font-badge'),
-      fontStatusBadges: document.querySelectorAll('.font-status-badge'),
-      selectedBadgeDesktop: document.getElementById('selectedBadgeDesktop'),
-      modeHintText: document.getElementById('modeHintText'),
-      toast: document.getElementById('toast'),
-    };
-
-    // --- IndexedDB Persistence ---
-    const DB_NAME = 'PDFStudioWorkspaceDB';
-    const DB_STORE = 'workspace';
-
-    function openWorkspaceDB() {
-      return new Promise((resolve, reject) => {
-        const req = indexedDB.open(DB_NAME, 1);
-        req.onupgradeneeded = () => {
-          const db = req.result;
-          if (!db.objectStoreNames.contains(DB_STORE)) {
-            db.createObjectStore(DB_STORE);
-          }
-        };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-    }
-
-    let saveTimer = null;
-    function scheduleSaveWorkspace() {
-      clearTimeout(saveTimer);
-      saveTimer = setTimeout(async () => {
-        if (!state.pdfBytes) return;
-        try {
-          const db = await openWorkspaceDB();
-          const tx = db.transaction(DB_STORE, 'readwrite');
-          tx.objectStore(DB_STORE).put({
-            pdfBytes: state.pdfBytes,
-            fileName: state.fileName,
-            annotations: state.annotations,
-            whiteouts: state.whiteouts,
-            updatedAt: Date.now(),
-          }, 'current');
-          if (el.saveStateBadge) {
-            el.saveStateBadge.textContent = 'บันทึกแล้ว';
-          }
-        } catch (_) {}
-      }, 400);
-    }
-
-    async function loadSavedWorkspace() {
-      try {
-        const db = await openWorkspaceDB();
-        return await new Promise((resolve) => {
-          const tx = db.transaction(DB_STORE, 'readonly');
-          const req = tx.objectStore(DB_STORE).get('current');
-          req.onsuccess = () => resolve(req.result || null);
-          req.onerror = () => resolve(null);
-        });
-      } catch (_) {
-        return null;
-      }
-    }
-
-    function showToast(msg, duration = 2400) {
-      el.toast.textContent = msg;
-      el.toast.classList.remove('opacity-0');
-      el.toast.classList.add('opacity-100');
-      clearTimeout(el.toast._timer);
-      el.toast._timer = setTimeout(() => {
-        el.toast.classList.remove('opacity-100');
-        el.toast.classList.add('opacity-0');
-      }, duration);
-    }
-
-    const FONT_URLS = {
-      'Sarabun|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/sarabun/Sarabun-Regular.ttf',
-      'Sarabun|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/sarabun/Sarabun-Bold.ttf',
-      'Noto Serif Thai|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notoserifthai/NotoSerifThai%5Bwdth%2Cwght%5D.ttf',
-      'Noto Serif Thai|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notoserifthai/NotoSerifThai%5Bwdth%2Cwght%5D.ttf',
-      'Charmonman|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/charmonman/Charmonman-Regular.ttf',
-      'Charmonman|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/charmonman/Charmonman-Bold.ttf',
-      'Prompt|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/prompt/Prompt-Regular.ttf',
-      'Prompt|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/prompt/Prompt-Bold.ttf',
-      'Kanit|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/kanit/Kanit-Regular.ttf',
-      'Kanit|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/kanit/Kanit-Bold.ttf',
-      'IBM Plex Sans Thai|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/ibmplexsansthai/IBMPlexSansThai-Regular.ttf',
-      'IBM Plex Sans Thai|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/ibmplexsansthai/IBMPlexSansThai-Bold.ttf',
-      'Mitr|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/mitr/Mitr-Regular.ttf',
-      'Mitr|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/mitr/Mitr-Bold.ttf',
-      'Sriracha|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/sriracha/Sriracha-Regular.ttf',
-      'Sriracha|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/sriracha/Sriracha-Regular.ttf',
-      'Chakra Petch|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/chakrapetch/ChakraPetch-Regular.ttf',
-      'Chakra Petch|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/chakrapetch/ChakraPetch-Bold.ttf',
-    };
-
-    function snapToNearestFontSize(rawSize) {
-      const target = Number(rawSize) || 16;
-      return AVAILABLE_FONT_SIZES.reduce((prev, curr) =>
-        Math.abs(curr - target) < Math.abs(prev - target) ? curr : prev
-      );
-    }
-
-    async function getFontBytes(family, isBold) {
-      const weight = isBold ? 'bold' : 'regular';
-      const key = `${family}|${weight}`;
-      if (state.fontCache[key]) return state.fontCache[key];
-
-      const url = FONT_URLS[key] || FONT_URLS['Sarabun|regular'];
-      try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error('Font fetch failed');
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        state.fontCache[key] = bytes;
-        el.fontStatusBadges.forEach((b) => {
-          b.textContent = `${family} พร้อมใช้`;
-          b.className = 'font-status-badge font-medium text-emerald-600';
-        });
-        return bytes;
-      } catch (err) {
-        return null;
-      }
-    }
-
-    async function preloadThaiFont() {
-      const bytes = await getFontBytes('Sarabun', false);
-      if (!bytes) {
-        el.fontStatusBadges.forEach((b) => {
-          b.textContent = 'โหมดพื้นฐาน (EN)';
-          b.className = 'font-status-badge font-medium text-slate-500';
-        });
-      }
-    }
-
-    function mapPdfFontToThaiFamily(rawName) {
-      const lower = (rawName || '').toLowerCase();
-      if (lower.includes('charmonman') || lower.includes('script') || lower.includes('cursive')) return 'Charmonman';
-      if (lower.includes('sriracha') || lower.includes('hand')) return 'Sriracha';
-      if (lower.includes('chakra') || lower.includes('mono') || lower.includes('courier') || lower.includes('tech')) return 'Chakra Petch';
-      if (lower.includes('ibm') || lower.includes('plex') || lower.includes('roboto') || lower.includes('inter')) return 'IBM Plex Sans Thai';
-      if (lower.includes('mitr')) return 'Mitr';
-      if (lower.includes('serif') || lower.includes('angsana') || lower.includes('cordia') || lower.includes('times') || lower.includes('browallia')) return 'Noto Serif Thai';
-      if (lower.includes('prompt') || lower.includes('arial') || lower.includes('helvetica') || lower.includes('tahoma') || lower.includes('sans')) return 'Prompt';
-      if (lower.includes('kanit')) return 'Kanit';
-      return 'Sarabun';
-    }
-
-    async function detectFontFromCurrentPage(applySelection = false) {
-      if (!state.pdfDocProxy) return;
-      try {
-        const page = await state.pdfDocProxy.getPage(state.currentPage);
-        const textContent = await page.getTextContent();
-        const styles = textContent.styles || {};
-        const items = textContent.items || [];
-        const fontNames = Object.values(styles).map((st) => st.fontFamily).filter(Boolean);
-
-        const sizeCounts = {};
-        for (const item of items) {
-          if (!item.str || !item.str.trim() || !Array.isArray(item.transform)) continue;
-          const ptHeight = Math.hypot(item.transform[2], item.transform[3]) || Math.abs(item.transform[0]);
-          if (ptHeight >= 6 && ptHeight <= 72) {
-            const snapped = snapToNearestFontSize(ptHeight);
-            sizeCounts[snapped] = (sizeCounts[snapped] || 0) + item.str.trim().length;
-          }
-        }
-        const detectedSizeEntry = Object.entries(sizeCounts).sort((a, b) => b[1] - a[1])[0];
-        const detectedSize = detectedSizeEntry ? Number(detectedSizeEntry[0]) : 16;
-
-        if (fontNames.length === 0) {
-          el.detectedFontBadges.forEach((b) => (b.textContent = 'ไฟล์สแกน (ใช้ AI)'));
-          if (applySelection) showToast('หน้านี้ไม่มี Text Layer ลองใช้ปุ่ม AI ฟอนต์แทนครับ');
-          return;
-        }
-
-        const primaryRaw = fontNames[0];
-        el.detectedFontBadges.forEach((b) => (b.textContent = `${primaryRaw} (${detectedSize}pt)`));
-
-        if (applySelection) {
-          const matched = mapPdfFontToThaiFamily(primaryRaw);
-          const isBold = /bold|black|heavy/i.test(primaryRaw);
-          applyFontAndSizeSelection(matched, isBold, detectedSize);
-          showToast(`จับคู่: ${matched}${isBold ? ' (หนา)' : ''} ขนาด ${detectedSize} pt`);
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    }
-
-    function syncAllControlsUI() {
-      el.fontFamilySelects.forEach((s) => (s.value = state.activeFontFamily));
-      el.fontSizeSelects.forEach((s) => (s.value = String(state.activeFontSize)));
-      el.boldToggleBtns.forEach((btn) => {
-        btn.className = state.activeBold
-          ? 'bold-toggle-btn w-full py-1.5 lg:py-1.5 py-2.5 rounded-xl lg:rounded-lg border border-blue-600 bg-blue-600 text-white text-xs lg:text-xs text-sm font-bold shadow-xs transition'
-          : 'bold-toggle-btn w-full py-1.5 lg:py-1.5 py-2.5 rounded-xl lg:rounded-lg border border-slate-200 bg-white lg:bg-white bg-slate-50 text-xs lg:text-xs text-sm font-bold text-slate-700 hover:bg-slate-50 transition';
-      });
-      el.colorBtns.forEach((b) => {
-        const active = b.dataset.color === state.activeColor;
-        b.classList.toggle('ring-2', active);
-        b.classList.toggle('ring-offset-2', active);
-        b.classList.toggle('ring-blue-500', active);
-      });
-      if (el.selectedBadgeDesktop) {
-        const hasSelText = state.annotations.some((a) => a.id === state.selectedId);
-        el.selectedBadgeDesktop.textContent = hasSelText ? 'กำลังแก้ไขกล่องที่เลือก' : 'ค่าเริ่มต้น';
-        el.selectedBadgeDesktop.className = hasSelText
-          ? 'text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full'
-          : 'text-[11px] font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full';
-      }
-    }
-
-    function applyFontAndSizeSelection(family, isBold, fontSize = null) {
-      const validFamily = AVAILABLE_FONTS.includes(family) ? family : 'Sarabun';
-      state.activeFontFamily = validFamily;
-      state.activeBold = Boolean(isBold);
-
-      if (fontSize !== null && !Number.isNaN(Number(fontSize))) {
-        state.activeFontSize = snapToNearestFontSize(fontSize);
-      }
-
-      const sel = state.annotations.find((a) => a.id === state.selectedId);
-      if (sel) {
-        sel.fontFamily = validFamily;
-        sel.bold = state.activeBold;
-        if (fontSize !== null && !Number.isNaN(Number(fontSize))) {
-          sel.fontSize = state.activeFontSize;
-        }
-        renderAnnotationsOverlay();
-        renderAnnotationSidebar();
-        scheduleSaveWorkspace();
-      }
-      syncAllControlsUI();
-    }
-
-    async function createSamplePdfBytes() {
-      const { PDFDocument, StandardFonts, rgb } = PDFLib;
-      const doc = await PDFDocument.create();
-      const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
-      const fontReg = await doc.embedFont(StandardFonts.Helvetica);
-
-      const page1 = doc.addPage([595, 842]);
-      page1.drawRectangle({ x: 40, y: 740, width: 515, height: 64, color: rgb(0.94, 0.96, 1) });
-      page1.drawText('PDF Studio - Sample Document', {
-        x: 56, y: 774, size: 20, font: fontBold, color: rgb(0.12, 0.25, 0.65)
-      });
-      page1.drawText('Page 1 of 2 | Tap or click anywhere to add text, or use Hand mode to pan.', {
-        x: 56, y: 752, size: 11, font: fontReg, color: rgb(0.35, 0.42, 0.55)
-      });
-
-      const fields = [
-        { label: 'Document Title:', y: 680 },
-        { label: 'Prepared By:', y: 635 },
-        { label: 'Date:', y: 590 },
-        { label: 'Notes / Comments:', y: 545 },
-      ];
-      for (const f of fields) {
-        page1.drawText(f.label, { x: 56, y: f.y, size: 12, font: fontBold, color: rgb(0.15, 0.2, 0.28) });
-        page1.drawLine({
-          start: { x: 185, y: f.y - 3 },
-          end: { x: 535, y: f.y - 3 },
-          thickness: 1,
-          color: rgb(0.8, 0.84, 0.9),
-        });
-      }
-
-      page1.drawRectangle({
-        x: 56, y: 360, width: 480, height: 140,
-        borderColor: rgb(0.8, 0.84, 0.9), borderWidth: 1, color: rgb(0.99, 0.99, 1)
-      });
-      page1.drawText('Signature / Stamp Area', {
-        x: 70, y: 478, size: 11, font: fontReg, color: rgb(0.55, 0.6, 0.7)
-      });
-
-      const page2 = doc.addPage([595, 842]);
-      page2.drawText('Page 2 - Additional Notes', {
-        x: 56, y: 770, size: 18, font: fontBold, color: rgb(0.12, 0.25, 0.65)
-      });
-      page2.drawText('Works seamlessly on both Smartphone touchscreens and Notebook browsers.', {
-        x: 56, y: 742, size: 11, font: fontReg, color: rgb(0.35, 0.42, 0.55)
-      });
-
-      return await doc.save();
-    }
-
-    async function computeFitWidthScale() {
-      if (!state.pdfDocProxy) return 1.0;
-      const page = await state.pdfDocProxy.getPage(state.currentPage);
-      const baseViewport = page.getViewport({ scale: 1.0 });
-      const padding = window.innerWidth < 1024 ? 28 : 64;
-      const availW = Math.max(240, el.dropZone.clientWidth - padding);
-      const rawScale = availW / baseViewport.width;
-      return Math.min(2.2, Math.max(0.45, Math.round(rawScale * 100) / 100));
-    }
-
-    async function loadPdfFromBytes(bytes, fileName, restoredAnnotations = [], restoredWhiteouts = []) {
-      try {
-        state.pdfBytes = new Uint8Array(bytes);
-        state.fileName = fileName;
-        state.annotations = restoredAnnotations;
-        state.whiteouts = restoredWhiteouts;
-        state.selectedId = null;
-        state.currentPage = 1;
-
-        const loadingTask = pdfjsLib.getDocument({ data: state.pdfBytes.slice(0) });
-        state.pdfDocProxy = await loadingTask.promise;
-        state.totalPages = state.pdfDocProxy.numPages;
-
-        el.fileNameLabel.textContent = fileName;
-        state.scale = await computeFitWidthScale();
-        await renderCurrentPage();
-        renderAnnotationSidebar();
-        scheduleSaveWorkspace();
-      } catch (err) {
-        console.error(err);
-        showToast('ไม่สามารถเปิดไฟล์ PDF นี้ได้ กรุณาตรวจสอบไฟล์อีกครั้ง');
-      }
-    }
-
-    async function renderCurrentPage() {
-      if (!state.pdfDocProxy) return;
-
-      if (state.renderTask) {
-        try { state.renderTask.cancel(); } catch (_) {}
-      }
-
-      const page = await state.pdfDocProxy.getPage(state.currentPage);
-      const viewport = page.getViewport({ scale: state.scale });
-
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      el.pdfCanvas.width = Math.floor(viewport.width * dpr);
-      el.pdfCanvas.height = Math.floor(viewport.height * dpr);
-      el.pdfCanvas.style.width = `${viewport.width}px`;
-      el.pdfCanvas.style.height = `${viewport.height}px`;
-      el.annotationLayer.style.width = `${viewport.width}px`;
-      el.annotationLayer.style.height = `${viewport.height}px`;
-
-      const ctx = el.pdfCanvas.getContext('2d');
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      state.renderTask = page.render({ canvasContext: ctx, viewport });
-
-      try {
-        await state.renderTask.promise;
-      } catch (err) {
-        if (err && err.name !== 'RenderingCancelledException') console.error(err);
-      }
-
-      updatePageControls();
-      renderAnnotationsOverlay();
-      detectFontFromCurrentPage(false);
-    }
-
-    function updatePageControls() {
-      el.pageIndicators.forEach((p) => (p.textContent = `${state.currentPage} / ${state.totalPages}`));
-      el.prevPageBtns.forEach((b) => (b.disabled = state.currentPage <= 1));
-      el.nextPageBtns.forEach((b) => (b.disabled = state.currentPage >= state.totalPages));
-      el.zoomLabels.forEach((z) => (z.textContent = `${Math.round(state.scale * 100)}%`));
-    }
-
-    function renderAnnotationsOverlay() {
-      el.annotationLayer.innerHTML = '';
-
-      // 1) Whiteout boxes
-      const pageWhiteouts = state.whiteouts.filter((w) => w.page === state.currentPage);
-      for (const w of pageWhiteouts) {
-        const wBox = document.createElement('div');
-        wBox.className = `whiteout-box ${w.id === state.selectedId ? 'selected' : ''}`;
-        wBox.style.left = `${w.pdfX * state.scale}px`;
-        wBox.style.top = `${w.pdfY * state.scale}px`;
-        wBox.style.width = `${w.pdfWidth * state.scale}px`;
-        wBox.style.height = `${w.pdfHeight * state.scale}px`;
-
-        const delWBtn = document.createElement('button');
-        delWBtn.type = 'button';
-        delWBtn.innerHTML = '&times;';
-        delWBtn.title = 'ลบกรอบปิดทับนี้';
-        delWBtn.className = 'absolute -top-3.5 -right-3.5 w-7 h-7 rounded-full bg-rose-600 text-white text-sm font-bold leading-none flex items-center justify-center shadow-md hover:bg-rose-700';
-        delWBtn.style.display = w.id === state.selectedId ? 'flex' : 'none';
-        delWBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-        delWBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          deleteWhiteout(w.id);
-        });
-
-        wBox.addEventListener('pointerdown', (e) => {
-          e.stopPropagation();
-          state.selectedId = w.id;
-          wBox.setPointerCapture(e.pointerId);
-          const startX = e.clientX;
-          const startY = e.clientY;
-          const origX = w.pdfX;
-          const origY = w.pdfY;
-
-          function onMove(ev) {
-            w.pdfX = Math.max(0, origX + (ev.clientX - startX) / state.scale);
-            w.pdfY = Math.max(0, origY + (ev.clientY - startY) / state.scale);
-            wBox.style.left = `${w.pdfX * state.scale}px`;
-            wBox.style.top = `${w.pdfY * state.scale}px`;
-          }
-          function onUp() {
-            wBox.removeEventListener('pointermove', onMove);
-            wBox.removeEventListener('pointerup', onUp);
-            renderAnnotationsOverlay();
-            renderAnnotationSidebar();
-            scheduleSaveWorkspace();
-          }
-          wBox.addEventListener('pointermove', onMove);
-          wBox.addEventListener('pointerup', onUp);
-        });
-
-        wBox.appendChild(delWBtn);
-        el.annotationLayer.appendChild(wBox);
-      }
-
-      // 2) Text annotations
-      const pageAnns = state.annotations.filter((a) => a.page === state.currentPage);
-      for (const ann of pageAnns) {
-        const box = document.createElement('div');
-        box.className = `annotation-box rounded-md px-1.5 py-0.5 ${ann.id === state.selectedId ? 'selected' : ''}`;
-        box.style.left = `${ann.pdfX * state.scale}px`;
-        box.style.top = `${ann.pdfY * state.scale}px`;
-
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.value = ann.text;
-        input.placeholder = 'พิมพ์ข้อความ...';
-        input.className = 'annotation-input';
-        input.style.fontFamily = `'${ann.fontFamily || 'Sarabun'}', 'Inter', sans-serif`;
-        input.style.fontWeight = ann.bold ? '700' : '400';
-        input.style.fontSize = `${ann.fontSize * state.scale}px`;
-        input.style.color = ann.color;
-        input.style.width = `${Math.max(8, ann.text.length + 2)}ch`;
-
-        input.addEventListener('input', (e) => {
-          ann.text = e.target.value;
-          input.style.width = `${Math.max(8, ann.text.length + 2)}ch`;
-          renderAnnotationSidebar();
-          scheduleSaveWorkspace();
-        });
-
-        input.addEventListener('focus', () => {
-          state.selectedId = ann.id;
-          syncStyleControlsToSelected(ann);
-          renderAnnotationSidebar();
-          document.querySelectorAll('.annotation-box').forEach((b) => b.classList.remove('selected'));
-          box.classList.add('selected');
-        });
-
-        // Touch-friendly drag handle badge when selected
-        const dragPill = document.createElement('span');
-        dragPill.className = 'absolute -top-3.5 -left-1 px-1.5 h-5 rounded-full bg-blue-600 text-white text-[10px] font-semibold flex items-center gap-0.5 shadow-sm pointer-events-none';
-        dragPill.innerHTML = '&#10021; ย้าย';
-        dragPill.style.display = ann.id === state.selectedId ? 'flex' : 'none';
-
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.innerHTML = '&times;';
-        delBtn.title = 'ลบข้อความนี้';
-        delBtn.className = 'absolute -top-3.5 -right-3.5 w-7 h-7 rounded-full bg-rose-600 text-white text-sm font-bold leading-none flex items-center justify-center shadow-md hover:bg-rose-700';
-        delBtn.style.display = ann.id === state.selectedId ? 'flex' : 'none';
-        delBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-        delBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          deleteAnnotation(ann.id);
-        });
-
-        box.addEventListener('pointerdown', (e) => {
-          e.stopPropagation();
-          state.selectedId = ann.id;
-          syncStyleControlsToSelected(ann);
-
-          if (e.target === input) return;
-
-          box.setPointerCapture(e.pointerId);
-          const startX = e.clientX;
-          const startY = e.clientY;
-          const origPdfX = ann.pdfX;
-          const origPdfY = ann.pdfY;
-
-          function onPointerMove(ev) {
-            const dx = (ev.clientX - startX) / state.scale;
-            const dy = (ev.clientY - startY) / state.scale;
-            ann.pdfX = Math.max(0, origPdfX + dx);
-            ann.pdfY = Math.max(0, origPdfY + dy);
-            box.style.left = `${ann.pdfX * state.scale}px`;
-            box.style.top = `${ann.pdfY * state.scale}px`;
-          }
-
-          function onPointerUp() {
-            box.removeEventListener('pointermove', onPointerMove);
-            box.removeEventListener('pointerup', onPointerUp);
-            renderAnnotationsOverlay();
-            renderAnnotationSidebar();
-            scheduleSaveWorkspace();
-          }
-
-          box.addEventListener('pointermove', onPointerMove);
-          box.addEventListener('pointerup', onPointerUp);
-        });
-
-        box.appendChild(dragPill);
-        box.appendChild(input);
-        box.appendChild(delBtn);
-        el.annotationLayer.appendChild(box);
-      }
-    }
-
-    function syncStyleControlsToSelected(ann) {
-      const snappedSize = snapToNearestFontSize(ann.fontSize);
-      state.activeFontSize = snappedSize;
-      state.activeColor = ann.color;
-      state.activeFontFamily = AVAILABLE_FONTS.includes(ann.fontFamily) ? ann.fontFamily : 'Sarabun';
-      state.activeBold = Boolean(ann.bold);
-      syncAllControlsUI();
-    }
-
-    function buildLayersListDOM(containerEl, closeSheetOnSelect = false) {
-      if (!containerEl) return;
-      const totalItems = state.annotations.length + state.whiteouts.length;
-
-      if (totalItems === 0) {
-        containerEl.innerHTML = `
-          <div class="text-center py-8 text-xs text-slate-400 leading-relaxed">
-            ยังไม่มีรายการแก้ไข<br />เลือก <b>เพิ่มข้อความ</b> หรือ <b>ปิดทับ</b> เพื่อเริ่มต้น
-          </div>`;
-        return;
-      }
-
-      containerEl.innerHTML = '';
-
-      for (const w of state.whiteouts) {
-        const card = document.createElement('div');
-        card.className = `p-2.5 rounded-xl border text-xs cursor-pointer transition flex items-center justify-between gap-2 ${
-          w.id === state.selectedId ? 'border-blue-500 bg-blue-50/70' : 'border-slate-200 hover:bg-slate-50'
-        }`;
-        const info = document.createElement('div');
-        info.className = 'min-w-0 flex-1';
-        info.innerHTML = `
-          <div class="font-semibold text-slate-800 truncate flex items-center gap-1.5">
-            <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold">ปิดทับ</span>
-            <span>กรอบสีขาว</span>
-          </div>
-          <div class="text-[11px] text-slate-500 mt-0.5">หน้า ${w.page} &bull; ${Math.round(w.pdfWidth)}&times;${Math.round(w.pdfHeight)} pt</div>
-        `;
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 shrink-0 text-base';
-        del.innerHTML = '&times;';
-        del.addEventListener('click', (e) => {
-          e.stopPropagation();
-          deleteWhiteout(w.id);
-        });
-        card.addEventListener('click', async () => {
-          state.selectedId = w.id;
-          if (state.currentPage !== w.page) {
-            state.currentPage = w.page;
-            await renderCurrentPage();
-          } else {
-            renderAnnotationsOverlay();
-          }
-          renderAnnotationSidebar();
-          if (closeSheetOnSelect) toggleBottomSheet(el.layersBottomSheet, false);
-        });
-        card.appendChild(info);
-        card.appendChild(del);
-        containerEl.appendChild(card);
-      }
-
-      for (const ann of state.annotations) {
-        const card = document.createElement('div');
-        card.className = `p-2.5 rounded-xl border text-xs cursor-pointer transition flex items-center justify-between gap-2 ${
-          ann.id === state.selectedId ? 'border-blue-500 bg-blue-50/70' : 'border-slate-200 hover:bg-slate-50'
-        }`;
-
-        const info = document.createElement('div');
-        info.className = 'min-w-0 flex-1';
-        info.innerHTML = `
-          <div class="font-semibold text-slate-800 truncate flex items-center gap-1.5">
-            <span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[10px] font-bold">ข้อความ</span>
-            <span class="truncate">${escapeHtml(ann.text || '(ข้อความว่าง)')}</span>
-          </div>
-          <div class="text-[11px] text-slate-500 mt-0.5">หน้า ${ann.page} &bull; ${escapeHtml(ann.fontFamily || 'Sarabun')} ${ann.fontSize}pt</div>
-        `;
-
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 shrink-0 text-base';
-        del.innerHTML = '&times;';
-        del.addEventListener('click', (e) => {
-          e.stopPropagation();
-          deleteAnnotation(ann.id);
-        });
-
-        card.addEventListener('click', async () => {
-          state.selectedId = ann.id;
-          syncStyleControlsToSelected(ann);
-          if (state.currentPage !== ann.page) {
-            state.currentPage = ann.page;
-            await renderCurrentPage();
-          } else {
-            renderAnnotationsOverlay();
-          }
-          renderAnnotationSidebar();
-          if (closeSheetOnSelect) toggleBottomSheet(el.layersBottomSheet, false);
-        });
-
-        card.appendChild(info);
-        card.appendChild(del);
-        containerEl.appendChild(card);
-      }
-    }
-
-    function renderAnnotationSidebar() {
-      const totalItems = state.annotations.length + state.whiteouts.length;
-      el.annCounts.forEach((c) => (c.textContent = String(totalItems)));
-      el.annCountBadges.forEach((b) => {
-        b.textContent = String(totalItems);
-        b.classList.toggle('hidden', totalItems === 0);
-      });
-      el.clearAllBtns.forEach((btn) => (btn.disabled = totalItems === 0));
-
-      buildLayersListDOM(el.annotationListDesktop, false);
-      buildLayersListDOM(el.annotationListMobile, true);
-      syncAllControlsUI();
-    }
-
-    function deleteAnnotation(id) {
-      state.annotations = state.annotations.filter((a) => a.id !== id);
-      if (state.selectedId === id) state.selectedId = null;
-      renderAnnotationsOverlay();
-      renderAnnotationSidebar();
-      scheduleSaveWorkspace();
-    }
-
-    function deleteWhiteout(id) {
-      state.whiteouts = state.whiteouts.filter((w) => w.id !== id);
-      if (state.selectedId === id) state.selectedId = null;
-      renderAnnotationsOverlay();
-      renderAnnotationSidebar();
-      scheduleSaveWorkspace();
-    }
-
-    function escapeHtml(str) {
-      return str.replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
-    }
-
-    function hexToRgbNorm(hex) {
-      const clean = hex.replace('#', '');
-      const r = parseInt(clean.slice(0, 2), 16) / 255;
-      const g = parseInt(clean.slice(2, 4), 16) / 255;
-      const b = parseInt(clean.slice(4, 6), 16) / 255;
-      return PDFLib.rgb(r, g, b);
-    }
-
-    function setToolMode(mode) {
-      state.toolMode = mode;
-
-      el.modeBtns.forEach((btn) => {
-        const isTarget = btn.dataset.mode === mode;
-        const isMobileNav = btn.closest('nav') !== null;
-
-        if (isMobileNav) {
-          if (isTarget) {
-            const bgClass = mode === 'whiteout' ? 'bg-rose-600' : mode === 'pan' ? 'bg-slate-800' : 'bg-blue-600';
-            btn.className = `mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-2.5 rounded-xl ${bgClass} text-white shadow-xs transition min-w-[54px]`;
-          } else {
-            btn.className = 'mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-2.5 rounded-xl text-slate-600 transition min-w-[54px]';
-          }
-        } else {
-          if (isTarget) {
-            const bgClass = mode === 'whiteout' ? 'bg-rose-600' : mode === 'pan' ? 'bg-slate-800' : 'bg-blue-600';
-            btn.className = `mode-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition ${bgClass} text-white shadow-xs`;
-          } else {
-            btn.className = 'mode-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition text-slate-700 hover:bg-white/70';
-          }
-        }
-      });
-
-      el.annotationLayer.classList.remove('cursor-crosshair-add', 'cursor-hand-pan', 'panning');
-
-      if (mode === 'pan') {
-        el.annotationLayer.classList.add('cursor-hand-pan');
-        el.modeHintText.textContent = 'โหมดรูปมือ: ลากนิ้วหรือเมาส์เพื่อเลื่อนหน้ากระดาษได้อิสระ';
-      } else if (mode === 'whiteout') {
-        el.annotationLayer.classList.add('cursor-crosshair-add');
-        el.modeHintText.textContent = 'โหมดปิดทับ: ลากคลุมข้อความเดิมเพื่อสร้างกรอบสีขาวปิดทับ';
-      } else {
-        el.annotationLayer.classList.add('cursor-crosshair-add');
-        el.modeHintText.textContent = 'โหมดข้อความ: แตะหรือคลิกบนกระดาษเพื่อพิมพ์ข้อความ';
-      }
-    }
-
-    // Pointer Interaction on PDF Overlay (Pan / Whiteout / Add Text)
-    el.annotationLayer.addEventListener('pointerdown', (e) => {
-      if (e.target !== el.annotationLayer) return;
-
-      // 1) Hand / Pan Mode: Drag to scroll the stage smoothly
-      if (state.toolMode === 'pan') {
-        e.preventDefault();
-        el.annotationLayer.setPointerCapture(e.pointerId);
-        el.annotationLayer.classList.add('panning');
-        const startClientX = e.clientX;
-        const startClientY = e.clientY;
-        const startScrollLeft = el.dropZone.scrollLeft;
-        const startScrollTop = el.dropZone.scrollTop;
-
-        function onPanMove(ev) {
-          el.dropZone.scrollLeft = startScrollLeft - (ev.clientX - startClientX);
-          el.dropZone.scrollTop = startScrollTop - (ev.clientY - startClientY);
-        }
-
-        function onPanEnd() {
-          el.annotationLayer.classList.remove('panning');
-          el.annotationLayer.removeEventListener('pointermove', onPanMove);
-          el.annotationLayer.removeEventListener('pointerup', onPanEnd);
-          el.annotationLayer.removeEventListener('pointercancel', onPanEnd);
-        }
-
-        el.annotationLayer.addEventListener('pointermove', onPanMove);
-        el.annotationLayer.addEventListener('pointerup', onPanEnd);
-        el.annotationLayer.addEventListener('pointercancel', onPanEnd);
-        return;
-      }
-
-      const rect = el.annotationLayer.getBoundingClientRect();
-      const startX = e.clientX - rect.left;
-      const startY = e.clientY - rect.top;
-
-      // 2) Whiteout Mode: Drag rectangle
-      if (state.toolMode === 'whiteout') {
-        e.preventDefault();
-        el.annotationLayer.setPointerCapture(e.pointerId);
-        const preview = document.createElement('div');
-        preview.className = 'whiteout-preview';
-        preview.style.left = `${startX}px`;
-        preview.style.top = `${startY}px`;
-        preview.style.width = '0px';
-        preview.style.height = '0px';
-        el.annotationLayer.appendChild(preview);
-
-        let curW = 0;
-        let curH = 0;
-        let left = startX;
-        let top = startY;
-
-        function onDrag(ev) {
-          const curX = Math.max(0, Math.min(rect.width, ev.clientX - rect.left));
-          const curY = Math.max(0, Math.min(rect.height, ev.clientY - rect.top));
-          left = Math.min(startX, curX);
-          top = Math.min(startY, curY);
-          curW = Math.abs(curX - startX);
-          curH = Math.abs(curY - startY);
-          preview.style.left = `${left}px`;
-          preview.style.top = `${top}px`;
-          preview.style.width = `${curW}px`;
-          preview.style.height = `${curH}px`;
-        }
-
-        function onEnd() {
-          el.annotationLayer.removeEventListener('pointermove', onDrag);
-          el.annotationLayer.removeEventListener('pointerup', onEnd);
-          el.annotationLayer.removeEventListener('pointercancel', onEnd);
-          preview.remove();
-
-          if (curW >= 8 && curH >= 8) {
-            const id = 'wo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-            state.whiteouts.push({
-              id,
-              page: state.currentPage,
-              pdfX: left / state.scale,
-              pdfY: top / state.scale,
-              pdfWidth: curW / state.scale,
-              pdfHeight: curH / state.scale,
-            });
-            state.selectedId = id;
-            renderAnnotationsOverlay();
-            renderAnnotationSidebar();
-            scheduleSaveWorkspace();
-          }
-        }
-
-        el.annotationLayer.addEventListener('pointermove', onDrag);
-        el.annotationLayer.addEventListener('pointerup', onEnd);
-        el.annotationLayer.addEventListener('pointercancel', onEnd);
-        return;
-      }
-
-      // 3) Text Mode: Tap/Click to insert text box
-      if (state.toolMode === 'text') {
-        const id = 'ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-        const newAnn = {
-          id,
-          page: state.currentPage,
-          text: 'ข้อความใหม่',
-          pdfX: startX / state.scale,
-          pdfY: startY / state.scale,
-          fontSize: state.activeFontSize,
-          color: state.activeColor,
-          fontFamily: state.activeFontFamily,
-          bold: state.activeBold,
-        };
-
-        state.annotations.push(newAnn);
-        state.selectedId = id;
-        renderAnnotationsOverlay();
-        renderAnnotationSidebar();
-        scheduleSaveWorkspace();
-
-        const inputs = el.annotationLayer.querySelectorAll('.annotation-input');
-        const lastInput = inputs[inputs.length - 1];
-        if (lastInput) {
-          lastInput.focus();
-          lastInput.select();
-        }
-      }
-    });
-
-    // Mode Buttons
-    el.modeBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        setToolMode(btn.dataset.mode);
-      });
-    });
-
-    // Keyboard Shortcuts for Notebook (H for Hand, Spacebar temporary Hand)
-    window.addEventListener('keydown', (e) => {
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-      if (e.code === 'Space' && !e.repeat && state.toolMode !== 'pan') {
-        e.preventDefault();
-        state.prevModeBeforeSpace = state.toolMode;
-        setToolMode('pan');
-      } else if (e.key === 'h' || e.key === 'H') {
-        setToolMode('pan');
-      } else if (e.key === 't' || e.key === 'T') {
-        setToolMode('text');
-      }
-    });
-
-    window.addEventListener('keyup', (e) => {
-      if (e.code === 'Space' && state.prevModeBeforeSpace) {
-        setToolMode(state.prevModeBeforeSpace);
-        state.prevModeBeforeSpace = null;
-      }
-    });
-
-    // Font Family, Size, Bold, Color Bindings
-    el.fontFamilySelects.forEach((sel) => {
-      sel.addEventListener('change', (e) => {
-        applyFontAndSizeSelection(e.target.value, state.activeBold);
-      });
-    });
-
-    el.fontSizeSelects.forEach((sel) => {
-      sel.addEventListener('change', (e) => {
-        applyFontAndSizeSelection(state.activeFontFamily, state.activeBold, Number(e.target.value));
-      });
-    });
-
-    el.boldToggleBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        applyFontAndSizeSelection(state.activeFontFamily, !state.activeBold);
-      });
-    });
-
-    el.colorBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const color = btn.dataset.color;
-        state.activeColor = color;
-        const sel = state.annotations.find((a) => a.id === state.selectedId);
-        if (sel) {
-          sel.color = color;
-          renderAnnotationsOverlay();
-          scheduleSaveWorkspace();
-        }
-        syncAllControlsUI();
-      });
-    });
-
-    // Auto Match Original Font
-    el.autoMatchFontDesktopBtn?.addEventListener('click', () => detectFontFromCurrentPage(true));
-    el.autoMatchFontMobileBtn?.addEventListener('click', () => {
-      detectFontFromCurrentPage(true);
-      toggleBottomSheet(el.styleBottomSheet, false);
-    });
-
-    // Mobile Bottom Sheets
-    function toggleBottomSheet(sheetEl, open) {
-      if (!sheetEl) return;
-      sheetEl.classList.toggle('hidden', !open);
-    }
-
-    el.openStyleSheetBtn?.addEventListener('click', () => toggleBottomSheet(el.styleBottomSheet, true));
-    el.openLayersSheetBtn?.addEventListener('click', () => toggleBottomSheet(el.layersBottomSheet, true));
-
-    document.querySelectorAll('.sheet-backdrop, .close-sheet-btn').forEach((closer) => {
-      closer.addEventListener('click', () => {
-        toggleBottomSheet(el.styleBottomSheet, false);
-        toggleBottomSheet(el.layersBottomSheet, false);
-      });
-    });
-
-    // AI Modal
-    function toggleAiModal(open) {
-      el.aiModal.classList.toggle('hidden', !open);
-      el.aiModal.classList.toggle('flex', open);
-    }
-
-    el.aiFontDesktopBtn?.addEventListener('click', () => toggleAiModal(true));
-    el.openAiSheetBtn?.addEventListener('click', () => toggleAiModal(true));
-    el.closeAiModalBtn.addEventListener('click', () => toggleAiModal(false));
-    el.cancelAiModalBtn.addEventListener('click', () => toggleAiModal(false));
-
-    el.runAiFontBtn.addEventListener('click', async () => {
-      const apiKey = el.geminiKeyInput.value.trim();
-      const modelId = 'gemini-3.5-flash-lite';
-      const targetContext = el.aiTargetContextInput.value.trim();
-      if (!apiKey) {
-        showToast('กรุณากรอก Gemini API Key ก่อนวิเคราะห์ครับ');
-        return;
-      }
-
-      el.runAiFontBtn.disabled = true;
-      el.runAiFontBtn.textContent = 'กำลังวิเคราะห์...';
-      el.aiResultBox.classList.remove('hidden');
-      el.aiResultBox.textContent = `กำลังส่งภาพหน้า ${state.currentPage} ให้ ${modelId} วิเคราะห์ประเภทและขนาดฟอนต์...`;
-
-      try {
-        const dataUrl = el.pdfCanvas.toDataURL('image/jpeg', 0.85);
-        const base64Img = dataUrl.split(',')[1];
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-        const contextNote = targetContext
-          ? `User target text context: "${targetContext}". Match font style and point size specifically for this purpose on the page.`
-          : 'Match the dominant body/form text style and point size on this page so newly added text blends naturally.';
-
-        const promptText = `Analyze the typography and visual scale of text in this PDF page image (standard page height ~842 pt).
-${contextNote}
-1) Choose the closest Thai Google Font from ONLY these 9 exact names:
-"Sarabun" (standard Thai document with loops),
-"Noto Serif Thai" (formal serif),
-"Charmonman" (calligraphic/ornate header),
-"Prompt" (clean modern loopless),
-"Kanit" (bold modern geometric),
-"IBM Plex Sans Thai" (corporate/technical clean),
-"Mitr" (friendly rounded),
-"Sriracha" (neat handwriting/form fill),
-"Chakra Petch" (angular/technical spec).
-2) Choose the most appropriate font size in points (pt) from ONLY these 15 exact numbers: [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64].
-Reply ONLY valid JSON: {"recommendedFont":"Sarabun","recommendedSize":16,"isBold":false,"reason":"short explanation in Thai explaining both font choice and size"}`;
-
-        const resp = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{
-              parts: [
-                { text: promptText },
-                { inline_data: { mime_type: 'image/jpeg', data: base64Img } }
-              ]
-            }],
-            generationConfig: { responseMimeType: 'application/json' }
-          })
-        });
-
-        if (!resp.ok) {
-          const errData = await resp.json().catch(() => ({}));
-          throw new Error(errData?.error?.message || `HTTP ${resp.status}`);
-        }
-
-        const data = await resp.json();
-        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-        const parsed = JSON.parse(rawText);
-        const chosenFont = AVAILABLE_FONTS.includes(parsed.recommendedFont) ? parsed.recommendedFont : 'Sarabun';
-        const chosenSize = snapToNearestFontSize(parsed.recommendedSize || 16);
-        const isBold = Boolean(parsed.isBold);
-
-        applyFontAndSizeSelection(chosenFont, isBold, chosenSize);
-        el.aiResultBox.innerHTML = `<div class="font-semibold text-emerald-700">แนะนำ: ${escapeHtml(chosenFont)}${isBold ? ' (ตัวหนา)' : ''} &bull; ขนาด ${chosenSize} pt</div><div class="mt-0.5 text-slate-600">${escapeHtml(parsed.reason || '')}</div>`;
-        showToast(`AI เลือกฟอนต์ ${chosenFont} ขนาด ${chosenSize} pt ให้แล้ว`);
-      } catch (err) {
-        el.aiResultBox.innerHTML = `<span class="text-rose-600 font-medium">ไม่สามารถวิเคราะห์ได้: ${escapeHtml(err.message || 'Unknown error')}</span>`;
-      } finally {
-        el.runAiFontBtn.disabled = false;
-        el.runAiFontBtn.textContent = 'วิเคราะห์หน้าปัจจุบัน';
-      }
-    });
-
-    // Page Navigation & Zoom
-    el.prevPageBtns.forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        if (state.currentPage > 1) {
-          state.currentPage--;
-          await renderCurrentPage();
-        }
-      });
-    });
-
-    el.nextPageBtns.forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        if (state.currentPage < state.totalPages) {
-          state.currentPage++;
-          await renderCurrentPage();
-        }
-      });
-    });
-
-    el.zoomInBtns.forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        if (state.scale < 2.6) {
-          state.scale = Math.round((state.scale + 0.15) * 100) / 100;
-          await renderCurrentPage();
-        }
-      });
-    });
-
-    el.zoomOutBtns.forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        if (state.scale > 0.4) {
-          state.scale = Math.round((state.scale - 0.15) * 100) / 100;
-          await renderCurrentPage();
-        }
-      });
-    });
-
-    el.fitWidthBtns.forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        state.scale = await computeFitWidthScale();
-        await renderCurrentPage();
-        showToast(`ปรับขนาดพอดีหน้าจอ (${Math.round(state.scale * 100)}%)`);
-      });
-    });
-
-    // Clear All
-    el.clearAllBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.annotations = [];
-        state.whiteouts = [];
-        state.selectedId = null;
-        renderAnnotationsOverlay();
-        renderAnnotationSidebar();
-        scheduleSaveWorkspace();
-        showToast('ล้างรายการแก้ไขทั้งหมดแล้ว');
-      });
-    });
-
-    // File Upload & Drag-Drop
-    el.fileInput.addEventListener('change', async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const bytes = await file.arrayBuffer();
-      await loadPdfFromBytes(bytes, file.name);
-      showToast(`เปิดไฟล์ ${file.name} แล้ว`);
-      el.fileInput.value = '';
-    });
-
-    el.dropZone.addEventListener('dragover', (e) => e.preventDefault());
-
-    el.dropZone.addEventListener('drop', async (e) => {
-      e.preventDefault();
-      const file = e.dataTransfer.files[0];
-      if (file && file.type === 'application/pdf') {
-        const bytes = await file.arrayBuffer();
-        await loadPdfFromBytes(bytes, file.name);
-        showToast(`เปิดไฟล์ ${file.name} แล้ว`);
-      }
-    });
-
-    el.loadSampleBtn.addEventListener('click', async () => {
-      const bytes = await createSamplePdfBytes();
-      await loadPdfFromBytes(bytes, 'sample-document.pdf');
-      showToast('โหลดไฟล์ตัวอย่างเรียบร้อย');
-    });
-
-    // Export & Download PDF
-    el.downloadBtn.addEventListener('click', async () => {
-      if (!state.pdfBytes) return;
-      el.downloadBtn.disabled = true;
-
-      try {
-        const { PDFDocument, StandardFonts } = PDFLib;
-        const pdfDoc = await PDFDocument.load(state.pdfBytes);
-        if (typeof fontkit !== 'undefined') {
-          pdfDoc.registerFontkit(fontkit);
-        }
-
-        const embeddedFontsMap = {};
-        const fallbackFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
-        const fallbackBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-
-        async function resolveEmbeddedFont(family, isBold) {
-          const key = `${family}|${isBold ? 'bold' : 'regular'}`;
-          if (embeddedFontsMap[key]) return embeddedFontsMap[key];
-          if (typeof fontkit !== 'undefined') {
-            const bytes = await getFontBytes(family, isBold);
-            if (bytes) {
-              embeddedFontsMap[key] = await pdfDoc.embedFont(bytes);
-              return embeddedFontsMap[key];
-            }
-          }
-          return isBold ? fallbackBold : fallbackFont;
-        }
-
-        const pages = pdfDoc.getPages();
-        let skippedNonAscii = false;
-
-        for (const w of state.whiteouts) {
-          const page = pages[w.page - 1];
-          if (!page) continue;
-          const { height: pageHeight } = page.getSize();
-          const pdfY = pageHeight - w.pdfY - w.pdfHeight;
-          page.drawRectangle({
-            x: w.pdfX,
-            y: pdfY,
-            width: w.pdfWidth,
-            height: w.pdfHeight,
-            color: PDFLib.rgb(1, 1, 1),
-          });
-        }
-
-        for (const ann of state.annotations) {
-          if (!ann.text.trim()) continue;
-          const page = pages[ann.page - 1];
-          if (!page) continue;
-
-          const { height: pageHeight } = page.getSize();
-          const pdfY = pageHeight - ann.pdfY - ann.fontSize;
-          const fontToUse = await resolveEmbeddedFont(ann.fontFamily || 'Sarabun', Boolean(ann.bold));
-
-          try {
-            page.drawText(ann.text, {
-              x: ann.pdfX,
-              y: pdfY,
-              size: ann.fontSize,
-              font: fontToUse,
-              color: hexToRgbNorm(ann.color),
-            });
-          } catch (drawErr) {
-            skippedNonAscii = true;
-          }
-        }
-
-        const outBytes = await pdfDoc.save();
-        const blob = new Blob([outBytes], { type: 'application/pdf' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        const outName = state.fileName.replace(/\.pdf$/i, '') + '_edited.pdf';
-        a.href = url;
-        a.download = outName;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-
-        if (skippedNonAscii) {
-          showToast('ดาวน์โหลดแล้ว (บางข้อความภาษาไทยอาจข้ามเพราะโหลดฟอนต์ไม่สำเร็จ)', 3500);
-        } else {
-          showToast(`ดาวน์โหลด ${outName} สำเร็จ!`);
-        }
-      } catch (err) {
-        console.error(err);
-        showToast('เกิดข้อผิดพลาดในการสร้างไฟล์ PDF');
-      } finally {
-        el.downloadBtn.disabled = false;
-      }
-    });
-
-    // Init
-    window.addEventListener('DOMContentLoaded', async () => {
-      if (typeof lucide !== 'undefined') lucide.createIcons();
-      preloadThaiFont();
-      setToolMode('text');
-
-      const saved = await loadSavedWorkspace();
-      if (saved && saved.pdfBytes) {
-        await loadPdfFromBytes(saved.pdfBytes, saved.fileName || 'restored.pdf', saved.annotations || [], saved.whiteouts || []);
-        showToast('กู้คืนงานล่าสุดให้อัตโนมัติแล้ว');
-      } else {
-        const sampleBytes = await createSamplePdfBytes();
-        await loadPdfFromBytes(sampleBytes, 'sample-document.pdf');
-      }
-    });
-  </script>
+  <!-- Modular Root Scripts -->
+  <script src="pdf-core.js"></script>
+  <script src="overlay-editor.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

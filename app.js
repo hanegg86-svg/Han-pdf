@@ -1,0 +1,402 @@
+window.addEventListener('DOMContentLoaded', async () => {
+  if (typeof lucide !== 'undefined') lucide.createIcons();
+
+  const annotationLayer = document.getElementById('annotationLayer');
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  const imageFileInput = document.getElementById('imageFileInput');
+  const loadSampleBtn = document.getElementById('loadSampleBtn');
+  const downloadBtn = document.getElementById('downloadBtn');
+
+  // --- Pointer Interaction on PDF Overlay (Pan / Whiteout / Add Text) ---
+  annotationLayer.addEventListener('pointerdown', (e) => {
+    if (e.target !== annotationLayer) return;
+
+    // 1) Hand / Pan Mode: Drag to scroll the stage smoothly
+    if (state.toolMode === 'pan') {
+      e.preventDefault();
+      annotationLayer.setPointerCapture(e.pointerId);
+      annotationLayer.classList.add('panning');
+      const startClientX = e.clientX;
+      const startClientY = e.clientY;
+      const startScrollLeft = dropZone.scrollLeft;
+      const startScrollTop = dropZone.scrollTop;
+
+      function onPanMove(ev) {
+        dropZone.scrollLeft = startScrollLeft - (ev.clientX - startClientX);
+        dropZone.scrollTop = startScrollTop - (ev.clientY - startClientY);
+      }
+
+      function onPanEnd() {
+        annotationLayer.classList.remove('panning');
+        annotationLayer.removeEventListener('pointermove', onPanMove);
+        annotationLayer.removeEventListener('pointerup', onPanEnd);
+        annotationLayer.removeEventListener('pointercancel', onPanEnd);
+      }
+
+      annotationLayer.addEventListener('pointermove', onPanMove);
+      annotationLayer.addEventListener('pointerup', onPanEnd);
+      annotationLayer.addEventListener('pointercancel', onPanEnd);
+      return;
+    }
+
+    const rect = annotationLayer.getBoundingClientRect();
+    const startX = e.clientX - rect.left;
+    const startY = e.clientY - rect.top;
+
+    // 2) Whiteout Mode: Drag rectangle
+    if (state.toolMode === 'whiteout') {
+      e.preventDefault();
+      annotationLayer.setPointerCapture(e.pointerId);
+      const preview = document.createElement('div');
+      preview.className = 'whiteout-preview';
+      preview.style.left = `${startX}px`;
+      preview.style.top = `${startY}px`;
+      preview.style.width = '0px';
+      preview.style.height = '0px';
+      annotationLayer.appendChild(preview);
+
+      let curW = 0;
+      let curH = 0;
+      let left = startX;
+      let top = startY;
+
+      function onDrag(ev) {
+        const curX = Math.max(0, Math.min(rect.width, ev.clientX - rect.left));
+        const curY = Math.max(0, Math.min(rect.height, ev.clientY - rect.top));
+        left = Math.min(startX, curX);
+        top = Math.min(startY, curY);
+        curW = Math.abs(curX - startX);
+        curH = Math.abs(curY - startY);
+        preview.style.left = `${left}px`;
+        preview.style.top = `${top}px`;
+        preview.style.width = `${curW}px`;
+        preview.style.height = `${curH}px`;
+      }
+
+      function onEnd() {
+        annotationLayer.removeEventListener('pointermove', onDrag);
+        annotationLayer.removeEventListener('pointerup', onEnd);
+        annotationLayer.removeEventListener('pointercancel', onEnd);
+        preview.remove();
+
+        if (curW >= 8 && curH >= 8) {
+          const id = 'wo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+          state.whiteouts.push({
+            id,
+            page: state.currentPage,
+            pdfX: left / state.scale,
+            pdfY: top / state.scale,
+            pdfWidth: curW / state.scale,
+            pdfHeight: curH / state.scale,
+          });
+          state.selectedId = id;
+          renderAnnotationsOverlay();
+          renderAnnotationSidebar();
+          scheduleSaveWorkspace();
+        }
+      }
+
+      annotationLayer.addEventListener('pointermove', onDrag);
+      annotationLayer.addEventListener('pointerup', onEnd);
+      annotationLayer.addEventListener('pointercancel', onEnd);
+      return;
+    }
+
+    // 3) Text Mode: Tap/Click to insert text box
+    if (state.toolMode === 'text') {
+      const id = 'ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      const newAnn = {
+        id,
+        page: state.currentPage,
+        text: 'ข้อความใหม่',
+        pdfX: startX / state.scale,
+        pdfY: startY / state.scale,
+        fontSize: state.activeFontSize,
+        color: state.activeColor,
+        fontFamily: state.activeFontFamily,
+        bold: state.activeBold,
+      };
+
+      state.annotations.push(newAnn);
+      state.selectedId = id;
+      renderAnnotationsOverlay();
+      renderAnnotationSidebar();
+      scheduleSaveWorkspace();
+
+      const inputs = annotationLayer.querySelectorAll('.annotation-input');
+      const lastInput = inputs[inputs.length - 1];
+      if (lastInput) {
+        lastInput.focus();
+        lastInput.select();
+      }
+    }
+  });
+
+  // --- Tool Mode Buttons ---
+  document.querySelectorAll('.mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setToolMode(btn.dataset.mode);
+    });
+  });
+
+  // --- Insert Image Buttons & File Input ---
+  document.querySelectorAll('.insert-image-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      imageFileInput.click();
+    });
+  });
+
+  imageFileInput.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      insertImageFromFile(file);
+    }
+    imageFileInput.value = '';
+  });
+
+  // --- Add New Blank Page Buttons ---
+  document.querySelectorAll('.add-page-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      await addNewBlankPage();
+    });
+  });
+
+  // --- Keyboard Shortcuts for Notebook (H = Hand, T = Text, Spacebar = Temp Hand, Delete = Remove Selected) ---
+  window.addEventListener('keydown', (e) => {
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+
+    if (e.code === 'Space' && !e.repeat && state.toolMode !== 'pan') {
+      e.preventDefault();
+      state.prevModeBeforeSpace = state.toolMode;
+      setToolMode('pan');
+    } else if (e.key === 'h' || e.key === 'H') {
+      setToolMode('pan');
+    } else if (e.key === 't' || e.key === 'T') {
+      setToolMode('text');
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedId) {
+      if (state.annotations.some((a) => a.id === state.selectedId)) {
+        deleteAnnotation(state.selectedId);
+      } else if (state.whiteouts.some((w) => w.id === state.selectedId)) {
+        deleteWhiteout(state.selectedId);
+      } else if (state.images.some((img) => img.id === state.selectedId)) {
+        deleteImageItem(state.selectedId);
+      }
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space' && state.prevModeBeforeSpace) {
+      setToolMode(state.prevModeBeforeSpace);
+      state.prevModeBeforeSpace = null;
+    }
+  });
+
+  // --- Typography Controls (Font Family, Size, Bold, Color) ---
+  document.querySelectorAll('.font-family-select').forEach((sel) => {
+    sel.addEventListener('change', (e) => {
+      applyFontAndSizeSelection(e.target.value, state.activeBold);
+    });
+  });
+
+  document.querySelectorAll('.font-size-select').forEach((sel) => {
+    sel.addEventListener('change', (e) => {
+      applyFontAndSizeSelection(state.activeFontFamily, state.activeBold, Number(e.target.value));
+    });
+  });
+
+  document.querySelectorAll('.bold-toggle-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyFontAndSizeSelection(state.activeFontFamily, !state.activeBold);
+    });
+  });
+
+  document.querySelectorAll('.color-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const color = btn.dataset.color;
+      state.activeColor = color;
+      const sel = state.annotations.find((a) => a.id === state.selectedId);
+      if (sel) {
+        sel.color = color;
+        renderAnnotationsOverlay();
+        scheduleSaveWorkspace();
+      }
+      syncAllControlsUI();
+    });
+  });
+
+  // --- Auto Match Original PDF Font ---
+  document.getElementById('autoMatchFontDesktopBtn')?.addEventListener('click', () => {
+    detectFontFromCurrentPage(true);
+  });
+
+  document.getElementById('autoMatchFontMobileBtn')?.addEventListener('click', () => {
+    detectFontFromCurrentPage(true);
+    toggleBottomSheet(document.getElementById('styleBottomSheet'), false);
+  });
+
+  // --- Mobile Bottom Sheets ---
+  document.getElementById('openStyleSheetBtn')?.addEventListener('click', () => {
+    toggleBottomSheet(document.getElementById('styleBottomSheet'), true);
+  });
+
+  document.getElementById('openLayersSheetBtn')?.addEventListener('click', () => {
+    toggleBottomSheet(document.getElementById('layersBottomSheet'), true);
+  });
+
+  document.querySelectorAll('.sheet-backdrop, .close-sheet-btn').forEach((closer) => {
+    closer.addEventListener('click', () => {
+      toggleBottomSheet(document.getElementById('styleBottomSheet'), false);
+      toggleBottomSheet(document.getElementById('layersBottomSheet'), false);
+    });
+  });
+
+  // --- AI Font & Size Analysis Modal (Gemini 3.5 Flash Lite) ---
+  document.getElementById('aiFontDesktopBtn')?.addEventListener('click', () => toggleAiModal(true));
+  document.getElementById('openAiSheetBtn')?.addEventListener('click', () => toggleAiModal(true));
+  document.getElementById('closeAiModalBtn')?.addEventListener('click', () => toggleAiModal(false));
+  document.getElementById('cancelAiModalBtn')?.addEventListener('click', () => toggleAiModal(false));
+
+  const runAiFontBtn = document.getElementById('runAiFontBtn');
+  const aiResultBox = document.getElementById('aiResultBox');
+
+  runAiFontBtn?.addEventListener('click', async () => {
+    const apiKey = document.getElementById('geminiKeyInput').value.trim();
+    const targetContext = document.getElementById('aiTargetContextInput').value.trim();
+    if (!apiKey) {
+      showToast('กรุณากรอก Gemini API Key ก่อนวิเคราะห์ครับ');
+      return;
+    }
+
+    runAiFontBtn.disabled = true;
+    runAiFontBtn.textContent = 'กำลังวิเคราะห์...';
+    aiResultBox.classList.remove('hidden');
+    aiResultBox.textContent = `กำลังส่งภาพหน้า ${state.currentPage} ให้ gemini-3.5-flash-lite วิเคราะห์ประเภทและขนาดฟอนต์...`;
+
+    try {
+      const result = await analyzeFontWithGemini(apiKey, targetContext);
+      applyFontAndSizeSelection(result.chosenFont, result.isBold, result.chosenSize);
+      aiResultBox.innerHTML = `<div class="font-semibold text-emerald-700">แนะนำ: ${escapeHtml(result.chosenFont)}${result.isBold ? ' (ตัวหนา)' : ''} &bull; ขนาด ${result.chosenSize} pt</div><div class="mt-0.5 text-slate-600">${escapeHtml(result.reason)}</div>`;
+      showToast(`AI เลือกฟอนต์ ${result.chosenFont} ขนาด ${result.chosenSize} pt ให้แล้ว`);
+    } catch (err) {
+      aiResultBox.innerHTML = `<span class="text-rose-600 font-medium">ไม่สามารถวิเคราะห์ได้: ${escapeHtml(err.message || 'Unknown error')}</span>`;
+    } finally {
+      runAiFontBtn.disabled = false;
+      runAiFontBtn.textContent = 'วิเคราะห์หน้าปัจจุบัน';
+    }
+  });
+
+  // --- Page Navigation & Zoom ---
+  document.querySelectorAll('.prev-page-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (state.currentPage > 1) {
+        state.currentPage--;
+        await renderCurrentPage();
+      }
+    });
+  });
+
+  document.querySelectorAll('.next-page-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (state.currentPage < state.totalPages) {
+        state.currentPage++;
+        await renderCurrentPage();
+      }
+    });
+  });
+
+  document.querySelectorAll('.zoom-in-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (state.scale < 2.6) {
+        state.scale = Math.round((state.scale + 0.15) * 100) / 100;
+        await renderCurrentPage();
+      }
+    });
+  });
+
+  document.querySelectorAll('.zoom-out-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (state.scale > 0.4) {
+        state.scale = Math.round((state.scale - 0.15) * 100) / 100;
+        await renderCurrentPage();
+      }
+    });
+  });
+
+  document.querySelectorAll('.fit-width-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      state.scale = await computeFitWidthScale();
+      await renderCurrentPage();
+      showToast(`ปรับขนาดพอดีหน้าจอ (${Math.round(state.scale * 100)}%)`);
+    });
+  });
+
+  // --- Clear All Items ---
+  document.querySelectorAll('.clear-all-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.annotations = [];
+      state.whiteouts = [];
+      state.images = [];
+      state.selectedId = null;
+      renderAnnotationsOverlay();
+      renderAnnotationSidebar();
+      scheduleSaveWorkspace();
+      showToast('ล้างรายการแก้ไขทั้งหมดแล้ว');
+    });
+  });
+
+  // --- File Upload & Drag-Drop (PDF or Image) ---
+  fileInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const bytes = await file.arrayBuffer();
+    await loadPdfFromBytes(bytes, file.name);
+    showToast(`เปิดไฟล์ ${file.name} แล้ว`);
+    fileInput.value = '';
+  });
+
+  dropZone.addEventListener('dragover', (e) => e.preventDefault());
+
+  dropZone.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (!file) return;
+    if (file.type === 'application/pdf') {
+      const bytes = await file.arrayBuffer();
+      await loadPdfFromBytes(bytes, file.name);
+      showToast(`เปิดไฟล์ ${file.name} แล้ว`);
+    } else if (file.type.startsWith('image/')) {
+      insertImageFromFile(file);
+    }
+  });
+
+  loadSampleBtn.addEventListener('click', async () => {
+    const bytes = await createSamplePdfBytes();
+    await loadPdfFromBytes(bytes, 'sample-document.pdf');
+    showToast('โหลดไฟล์ตัวอย่างเรียบร้อย');
+  });
+
+  // --- Export Edited PDF ---
+  downloadBtn.addEventListener('click', async () => {
+    await exportEditedPdf();
+  });
+
+  // --- App Startup & Workspace Restore ---
+  preloadThaiFont();
+  setToolMode('text');
+
+  const saved = await loadSavedWorkspace();
+  if (saved && saved.pdfBytes) {
+    await loadPdfFromBytes(
+      saved.pdfBytes,
+      saved.fileName || 'restored.pdf',
+      saved.annotations || [],
+      saved.whiteouts || [],
+      saved.images || []
+    );
+    showToast('กู้คืนงานล่าสุดให้อัตโนมัติแล้ว');
+  } else {
+    const sampleBytes = await createSamplePdfBytes();
+    await loadPdfFromBytes(sampleBytes, 'sample-document.pdf');
+  }
+});

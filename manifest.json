@@ -1,10 +1,10 @@
 {
-  "name": "PDF Studio Prototype",
+  "name": "PDF Studio - อ่านและแก้ไข PDF",
   "short_name": "PDF Studio",
-  "description": "เว็บแอปอ่านและแก้ไขไฟล์ PDF พร้อมเพิ่มข้อความและปิดทับข้อความเดิม",
+  "description": "เว็บแอปอ่านและแก้ไขไฟล์ PDF เพิ่มข้อความ รูปภาพ ปิดทับข้อความ และเพิ่มหน้ากระดาษ",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#f8fafc",
+  "background_color": "#f1f5f9",
   "theme_color": "#2563eb",
   "icons": [
     {
