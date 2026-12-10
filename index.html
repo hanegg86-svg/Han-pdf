@@ -14,7 +14,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Kanit:wght@400;700&family=Noto+Serif+Thai:wght@400;700&family=Prompt:wght@400;700&family=Sarabun:wght@400;700&display=swap" rel="stylesheet" />
   <style>
     body {
       font-family: 'Inter', 'Sarabun', sans-serif;
@@ -109,8 +109,16 @@
         <span>ปิดทับข้อความ</span>
       </button>
 
-      <!-- Font Size & Color -->
-      <div class="flex items-center gap-1.5 bg-slate-100 rounded-lg px-2 py-1 border border-slate-200">
+      <!-- Font Family, Bold, Size & Color -->
+      <div class="flex flex-wrap items-center gap-1.5 bg-slate-100 rounded-lg px-2 py-1 border border-slate-200">
+        <select id="fontFamilySelect" class="bg-transparent text-xs font-medium text-slate-700 focus:outline-none cursor-pointer max-w-[115px]" title="เลือกฟอนต์">
+          <option value="Sarabun" selected>Sarabun (สารบรรณ)</option>
+          <option value="Noto Serif Thai">Noto Serif (มีเชิง)</option>
+          <option value="Prompt">Prompt (ไร้หัว)</option>
+          <option value="Kanit">Kanit (ทันสมัย)</option>
+        </select>
+        <button id="boldToggleBtn" type="button" class="px-1.5 py-0.5 rounded text-xs font-bold border border-transparent text-slate-600 hover:bg-white transition" title="ตัวหนา (Bold)">B</button>
+        <div class="h-3.5 w-px bg-slate-300"></div>
         <select id="fontSizeSelect" class="bg-transparent text-xs font-medium text-slate-700 focus:outline-none cursor-pointer" title="ขนาดตัวอักษร">
           <option value="12">12 pt</option>
           <option value="14">14 pt</option>
@@ -127,6 +135,16 @@
           <button type="button" data-color="#059669" class="color-btn w-4 h-4 rounded-full bg-emerald-600" title="สีเขียว"></button>
         </div>
       </div>
+
+      <button id="autoMatchFontBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition" title="ตรวจจับฟอนต์จากไฟล์ PDF ต้นฉบับอัตโนมัติ">
+        <i data-lucide="scan-text" class="w-3.5 h-3.5 text-indigo-600"></i>
+        <span class="hidden xl:inline">เทียบฟอนต์ต้นฉบับ</span>
+      </button>
+
+      <button id="aiFontModalBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-700 transition" title="ใช้ Gemini 3.5 Flash Lite วิเคราะห์ฟอนต์จากหน้า PDF">
+        <i data-lucide="wand-2" class="w-3.5 h-3.5 text-violet-600"></i>
+        <span class="hidden sm:inline">AI เทียบฟอนต์</span>
+      </button>
     </div>
 
     <!-- Right Controls: Page & Export -->
@@ -194,11 +212,53 @@
         </div>
       </div>
 
-      <div class="px-3.5 py-2 border-t border-slate-100 bg-slate-50 text-[11px] text-slate-500 flex items-center justify-between">
-        <span>สถานะฟอนต์ไทย (Sarabun):</span>
-        <span id="fontStatusBadge" class="font-medium text-amber-600">กำลังโหลด...</span>
+      <div class="px-3.5 py-2 border-t border-slate-100 bg-slate-50 text-[11px] text-slate-500 space-y-1">
+        <div class="flex items-center justify-between">
+          <span>ฟอนต์ต้นฉบับ (PDF.js):</span>
+          <span id="detectedFontBadge" class="font-medium text-slate-700 truncate max-w-[130px]">-</span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span>ฟอนต์ส่งออก (TTF):</span>
+          <span id="fontStatusBadge" class="font-medium text-amber-600">พร้อมโหลดตามใช้</span>
+        </div>
       </div>
     </aside>
+  </div>
+
+  <!-- AI Font Analysis Modal (Gemini 3.5 Flash Lite) -->
+  <div id="aiModal" class="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-violet-50/70">
+        <div class="flex items-center gap-2">
+          <i data-lucide="wand-2" class="w-4 h-4 text-violet-600"></i>
+          <h3 class="text-sm font-semibold text-slate-900">AI วิเคราะห์ฟอนต์จากหน้า PDF</h3>
+        </div>
+        <button id="closeAiModalBtn" type="button" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-4 space-y-3 text-xs">
+        <p class="text-slate-600 leading-relaxed">
+          ส่งภาพหน้า PDF ปัจจุบันให้โมเดล AI ช่วยดูลักษณะตัวอักษร (มีหัว/ไร้หัว, ความหนา) แล้วเลือกฟอนต์ไทยที่ใกล้เคียงที่สุดให้อัตโนมัติ (เหมาะกับไฟล์สแกน)
+        </p>
+        <div>
+          <label class="block font-medium text-slate-700 mb-1">โมเดล (Model ID)</label>
+          <input id="geminiModelInput" type="text" value="gemini-3.5-flash-lite" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500" />
+        </div>
+        <div>
+          <label class="block font-medium text-slate-700 mb-1">Gemini API Key</label>
+          <input id="geminiKeyInput" type="password" placeholder="วาง Gemini API Key ของคุณ..." class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500" />
+          <p class="text-[11px] text-amber-600 mt-1">สำหรับทดสอบส่วนตัวเท่านั้น หากนำไปใช้งานจริงควรเรียกผ่าน Backend Proxy</p>
+        </div>
+        <div id="aiResultBox" class="hidden p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700"></div>
+      </div>
+      <div class="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+        <button id="cancelAiModalBtn" type="button" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-100">ปิด</button>
+        <button id="runAiFontBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold shadow-sm transition disabled:opacity-50">
+          วิเคราะห์หน้าปัจจุบัน
+        </button>
+      </div>
+    </div>
   </div>
 
   <!-- Toast Notification -->
@@ -220,11 +280,12 @@
       toolMode: 'text',       // 'text' | 'whiteout' | 'select'
       activeColor: '#111827',
       activeFontSize: 16,
-      annotations: [],        // { id, page, text, pdfX, pdfY, fontSize, color }
+      activeFontFamily: 'Sarabun',
+      activeBold: false,
+      annotations: [],        // { id, page, text, pdfX, pdfY, fontSize, color, fontFamily, bold }
       whiteouts: [],          // { id, page, pdfX, pdfY, pdfWidth, pdfHeight }
       selectedId: null,
-      thaiFontBytes: null,
-      thaiFontReady: false,
+      fontCache: {},          // key: "Family|regular|bold" -> Uint8Array
       renderTask: null,
     };
 
@@ -234,7 +295,19 @@
       fileNameLabel: document.getElementById('fileNameLabel'),
       addTextModeBtn: document.getElementById('addTextModeBtn'),
       whiteoutModeBtn: document.getElementById('whiteoutModeBtn'),
+      fontFamilySelect: document.getElementById('fontFamilySelect'),
+      boldToggleBtn: document.getElementById('boldToggleBtn'),
       fontSizeSelect: document.getElementById('fontSizeSelect'),
+      autoMatchFontBtn: document.getElementById('autoMatchFontBtn'),
+      aiFontModalBtn: document.getElementById('aiFontModalBtn'),
+      detectedFontBadge: document.getElementById('detectedFontBadge'),
+      aiModal: document.getElementById('aiModal'),
+      closeAiModalBtn: document.getElementById('closeAiModalBtn'),
+      cancelAiModalBtn: document.getElementById('cancelAiModalBtn'),
+      geminiModelInput: document.getElementById('geminiModelInput'),
+      geminiKeyInput: document.getElementById('geminiKeyInput'),
+      runAiFontBtn: document.getElementById('runAiFontBtn'),
+      aiResultBox: document.getElementById('aiResultBox'),
       colorBtns: document.querySelectorAll('.color-btn'),
       prevPageBtn: document.getElementById('prevPageBtn'),
       nextPageBtn: document.getElementById('nextPageBtn'),
@@ -265,19 +338,100 @@
       }, duration);
     }
 
-    async function preloadThaiFont() {
-      const fontUrl = 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/sarabun/Sarabun-Regular.ttf';
+    const FONT_URLS = {
+      'Sarabun|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/sarabun/Sarabun-Regular.ttf',
+      'Sarabun|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/sarabun/Sarabun-Bold.ttf',
+      'Noto Serif Thai|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notoserifthai/NotoSerifThai%5Bwdth%2Cwght%5D.ttf',
+      'Noto Serif Thai|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notoserifthai/NotoSerifThai%5Bwdth%2Cwght%5D.ttf',
+      'Prompt|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/prompt/Prompt-Regular.ttf',
+      'Prompt|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/prompt/Prompt-Bold.ttf',
+      'Kanit|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/kanit/Kanit-Regular.ttf',
+      'Kanit|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/kanit/Kanit-Bold.ttf',
+    };
+
+    async function getFontBytes(family, isBold) {
+      const weight = isBold ? 'bold' : 'regular';
+      const key = `${family}|${weight}`;
+      if (state.fontCache[key]) return state.fontCache[key];
+
+      const url = FONT_URLS[key] || FONT_URLS['Sarabun|regular'];
       try {
-        const res = await fetch(fontUrl);
+        const res = await fetch(url);
         if (!res.ok) throw new Error('Font fetch failed');
-        state.thaiFontBytes = new Uint8Array(await res.arrayBuffer());
-        state.thaiFontReady = true;
-        el.fontStatusBadge.textContent = 'พร้อมใช้งาน';
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        state.fontCache[key] = bytes;
+        el.fontStatusBadge.textContent = `${family} พร้อมใช้`;
         el.fontStatusBadge.className = 'font-medium text-emerald-600';
+        return bytes;
       } catch (err) {
-        state.thaiFontReady = false;
+        return null;
+      }
+    }
+
+    async function preloadThaiFont() {
+      const bytes = await getFontBytes('Sarabun', false);
+      if (!bytes) {
         el.fontStatusBadge.textContent = 'โหมดพื้นฐาน (EN)';
         el.fontStatusBadge.className = 'font-medium text-slate-500';
+      }
+    }
+
+    function mapPdfFontToThaiFamily(rawName) {
+      const lower = (rawName || '').toLowerCase();
+      if (lower.includes('serif') || lower.includes('angsana') || lower.includes('cordia') || lower.includes('times') || lower.includes('browallia')) {
+        return 'Noto Serif Thai';
+      }
+      if (lower.includes('prompt') || lower.includes('arial') || lower.includes('helvetica') || lower.includes('tahoma') || lower.includes('sans')) {
+        return 'Prompt';
+      }
+      if (lower.includes('kanit')) {
+        return 'Kanit';
+      }
+      return 'Sarabun';
+    }
+
+    async function detectFontFromCurrentPage(applySelection = false) {
+      if (!state.pdfDocProxy) return;
+      try {
+        const page = await state.pdfDocProxy.getPage(state.currentPage);
+        const textContent = await page.getTextContent();
+        const styles = textContent.styles || {};
+        const fontNames = Object.values(styles).map((st) => st.fontFamily).filter(Boolean);
+
+        if (fontNames.length === 0) {
+          el.detectedFontBadge.textContent = 'ไม่พบ Text Layer (สแกน)';
+          if (applySelection) showToast('หน้านี้ไม่มี Text Layer ลองใช้ปุ่ม AI เทียบฟอนต์แทนครับ');
+          return;
+        }
+
+        const primaryRaw = fontNames[0];
+        el.detectedFontBadge.textContent = primaryRaw;
+
+        if (applySelection) {
+          const matched = mapPdfFontToThaiFamily(primaryRaw);
+          const isBold = /bold|black|heavy/i.test(primaryRaw);
+          applyFontSelection(matched, isBold);
+          showToast(`จับคู่ฟอนต์ใกล้เคียง: ${matched}${isBold ? ' (ตัวหนา)' : ''}`);
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function applyFontSelection(family, isBold) {
+      state.activeFontFamily = family;
+      state.activeBold = Boolean(isBold);
+      el.fontFamilySelect.value = family;
+      el.boldToggleBtn.className = state.activeBold
+        ? 'px-1.5 py-0.5 rounded text-xs font-bold border border-blue-600 bg-blue-600 text-white transition'
+        : 'px-1.5 py-0.5 rounded text-xs font-bold border border-transparent text-slate-600 hover:bg-white transition';
+
+      const sel = state.annotations.find((a) => a.id === state.selectedId);
+      if (sel) {
+        sel.fontFamily = family;
+        sel.bold = state.activeBold;
+        renderAnnotationsOverlay();
+        renderAnnotationSidebar();
       }
     }
 
@@ -381,6 +535,7 @@
 
       updatePageControls();
       renderAnnotationsOverlay();
+      detectFontFromCurrentPage(false);
     }
 
     function updatePageControls() {
@@ -457,6 +612,8 @@
         input.value = ann.text;
         input.placeholder = 'พิมพ์ข้อความ...';
         input.className = 'annotation-input';
+        input.style.fontFamily = `'${ann.fontFamily || 'Sarabun'}', 'Inter', sans-serif`;
+        input.style.fontWeight = ann.bold ? '700' : '400';
         input.style.fontSize = `${ann.fontSize * state.scale}px`;
         input.style.color = ann.color;
         input.style.width = `${Math.max(8, ann.text.length + 2)}ch`;
@@ -531,6 +688,12 @@
       el.fontSizeSelect.value = String(ann.fontSize);
       state.activeFontSize = ann.fontSize;
       state.activeColor = ann.color;
+      state.activeFontFamily = ann.fontFamily || 'Sarabun';
+      state.activeBold = Boolean(ann.bold);
+      el.fontFamilySelect.value = state.activeFontFamily;
+      el.boldToggleBtn.className = state.activeBold
+        ? 'px-1.5 py-0.5 rounded text-xs font-bold border border-blue-600 bg-blue-600 text-white transition'
+        : 'px-1.5 py-0.5 rounded text-xs font-bold border border-transparent text-slate-600 hover:bg-white transition';
       el.colorBtns.forEach((b) => {
         b.classList.toggle('ring-2', b.dataset.color === ann.color);
         b.classList.toggle('ring-offset-1', b.dataset.color === ann.color);
@@ -760,6 +923,8 @@
         pdfY: startY / state.scale,
         fontSize: state.activeFontSize,
         color: state.activeColor,
+        fontFamily: state.activeFontFamily,
+        bold: state.activeBold,
       };
 
       state.annotations.push(newAnn);
@@ -781,6 +946,86 @@
 
     el.whiteoutModeBtn.addEventListener('click', () => {
       setToolMode(state.toolMode === 'whiteout' ? 'select' : 'whiteout');
+    });
+
+    // Event: Font Family & Bold
+    el.fontFamilySelect.addEventListener('change', (e) => {
+      applyFontSelection(e.target.value, state.activeBold);
+    });
+
+    el.boldToggleBtn.addEventListener('click', () => {
+      applyFontSelection(state.activeFontFamily, !state.activeBold);
+    });
+
+    el.autoMatchFontBtn.addEventListener('click', () => {
+      detectFontFromCurrentPage(true);
+    });
+
+    // Event: AI Font Analysis Modal (Gemini 3.5 Flash Lite)
+    function toggleAiModal(open) {
+      el.aiModal.classList.toggle('hidden', !open);
+      el.aiModal.classList.toggle('flex', open);
+    }
+
+    el.aiFontModalBtn.addEventListener('click', () => toggleAiModal(true));
+    el.closeAiModalBtn.addEventListener('click', () => toggleAiModal(false));
+    el.cancelAiModalBtn.addEventListener('click', () => toggleAiModal(false));
+
+    el.runAiFontBtn.addEventListener('click', async () => {
+      const apiKey = el.geminiKeyInput.value.trim();
+      const modelId = el.geminiModelInput.value.trim() || 'gemini-3.5-flash-lite';
+      if (!apiKey) {
+        showToast('กรุณากรอก Gemini API Key ก่อนวิเคราะห์ครับ');
+        return;
+      }
+
+      el.runAiFontBtn.disabled = true;
+      el.runAiFontBtn.textContent = 'กำลังวิเคราะห์...';
+      el.aiResultBox.classList.remove('hidden');
+      el.aiResultBox.textContent = `กำลังส่งภาพหน้า ${state.currentPage} ให้ ${modelId} วิเคราะห์...`;
+
+      try {
+        const dataUrl = el.pdfCanvas.toDataURL('image/jpeg', 0.8);
+        const base64Img = dataUrl.split(',')[1];
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+        const promptText = 'Analyze the main typography in this PDF page image. Choose the closest Thai Google Font from exactly these 4 options: "Sarabun", "Noto Serif Thai", "Prompt", "Kanit". Reply ONLY valid JSON: {"recommendedFont":"Sarabun","isBold":false,"reason":"short explanation in Thai"}';
+
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: promptText },
+                { inline_data: { mime_type: 'image/jpeg', data: base64Img } }
+              ]
+            }],
+            generationConfig: { responseMimeType: 'application/json' }
+          })
+        });
+
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => ({}));
+          throw new Error(errData?.error?.message || `HTTP ${resp.status}`);
+        }
+
+        const data = await resp.json();
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const parsed = JSON.parse(rawText);
+        const allowed = ['Sarabun', 'Noto Serif Thai', 'Prompt', 'Kanit'];
+        const chosen = allowed.includes(parsed.recommendedFont) ? parsed.recommendedFont : 'Sarabun';
+        const isBold = Boolean(parsed.isBold);
+
+        applyFontSelection(chosen, isBold);
+        el.aiResultBox.innerHTML = `<div class="font-semibold text-emerald-700">แนะนำ: ${escapeHtml(chosen)}${isBold ? ' (ตัวหนา)' : ''}</div><div class="mt-0.5 text-slate-600">${escapeHtml(parsed.reason || '')}</div>`;
+        showToast(`AI เลือกฟอนต์ ${chosen} ให้แล้ว`);
+      } catch (err) {
+        el.aiResultBox.innerHTML = `<span class="text-rose-600 font-medium">ไม่สามารถวิเคราะห์ได้: ${escapeHtml(err.message || 'Unknown error')}</span>`;
+      } finally {
+        el.runAiFontBtn.disabled = false;
+        el.runAiFontBtn.textContent = 'วิเคราะห์หน้าปัจจุบัน';
+      }
     });
 
     // Event: Font Size Change
@@ -890,13 +1135,25 @@
       try {
         const { PDFDocument, StandardFonts } = PDFLib;
         const pdfDoc = await PDFDocument.load(state.pdfBytes);
-        let embeddedFont;
-
-        if (state.thaiFontReady && state.thaiFontBytes && typeof fontkit !== 'undefined') {
+        if (typeof fontkit !== 'undefined') {
           pdfDoc.registerFontkit(fontkit);
-          embeddedFont = await pdfDoc.embedFont(state.thaiFontBytes);
-        } else {
-          embeddedFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
+        }
+
+        const embeddedFontsMap = {};
+        const fallbackFont = await pdfDoc.embedFont(StandardFonts.Helvetica);
+        const fallbackBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+
+        async function resolveEmbeddedFont(family, isBold) {
+          const key = `${family}|${isBold ? 'bold' : 'regular'}`;
+          if (embeddedFontsMap[key]) return embeddedFontsMap[key];
+          if (typeof fontkit !== 'undefined') {
+            const bytes = await getFontBytes(family, isBold);
+            if (bytes) {
+              embeddedFontsMap[key] = await pdfDoc.embedFont(bytes);
+              return embeddedFontsMap[key];
+            }
+          }
+          return isBold ? fallbackBold : fallbackFont;
         }
 
         const pages = pdfDoc.getPages();
@@ -924,17 +1181,17 @@
 
           const { height: pageHeight } = page.getSize();
           const pdfY = pageHeight - ann.pdfY - ann.fontSize;
+          const fontToUse = await resolveEmbeddedFont(ann.fontFamily || 'Sarabun', Boolean(ann.bold));
 
           try {
             page.drawText(ann.text, {
               x: ann.pdfX,
               y: pdfY,
               size: ann.fontSize,
-              font: embeddedFont,
+              font: fontToUse,
               color: hexToRgbNorm(ann.color),
             });
           } catch (drawErr) {
-            // Fallback if Helvetica cannot encode Thai characters when offline
             skippedNonAscii = true;
           }
         }
