@@ -114,12 +114,13 @@ window.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
-    // 4) Text Mode: Tap/Click to insert text box (aligning baseline to tap Y and snapping if near line)
+    // 4) Text Mode: Tap/Click to insert text box (aligning effective baseline & snapping if near line)
     if (state.toolMode === 'text') {
       const clickPdfX = startX / state.scale;
       const clickPdfY = startY / state.scale;
-      const rawTopY = Math.max(0, clickPdfY - state.activeFontSize * BASELINE_RATIO);
-      const snapRes = snapBaselineY(rawTopY, state.activeFontSize, null);
+      const effPt = getEffectiveFontPt(state.activeFontFamily, state.activeFontSize);
+      const rawTopY = Math.max(0, clickPdfY - effPt * BASELINE_RATIO);
+      const snapRes = snapBaselineY(rawTopY, effPt, null);
 
       const id = 'ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
       const newAnn = {
@@ -163,6 +164,14 @@ window.addEventListener('DOMContentLoaded', async () => {
       syncAllControlsUI();
       renderAnnotationsOverlay();
       showToast(state.showGuidelines ? 'เปิดเส้นไกด์ไลน์และดูดบรรทัดอัตโนมัติแล้ว' : 'ปิดเส้นไกด์ไลน์แล้ว');
+    });
+  });
+
+  // --- Fine Font Size Step Buttons (-0.5 / +0.5 pt) ---
+  document.querySelectorAll('.font-size-step-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dsize = Number(btn.dataset.dsize) || 0;
+      stepFontSize(dsize);
     });
   });
 
@@ -425,7 +434,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     runAiFontBtn.disabled = true;
     runAiFontBtn.textContent = 'กำลังวิเคราะห์...';
     aiResultBox.classList.remove('hidden');
-    aiResultBox.textContent = `กำลังส่งภาพหน้า ${state.currentPage} ให้ gemini-3.5-flash-lite วิเคราะห์ประเภทและขนาดฟอนต์...`;
+    aiResultBox.textContent = `กำลังส่งภาพหน้า ${state.currentPage} และค่าสเกลตัวอักษรให้ gemini-3.5-flash-lite วิเคราะห์...`;
 
     try {
       const result = await analyzeFontWithGemini(apiKey, targetContext);

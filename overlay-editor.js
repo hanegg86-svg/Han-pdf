@@ -1,6 +1,18 @@
 function syncAllControlsUI() {
   document.querySelectorAll('.font-family-select').forEach((s) => (s.value = state.activeFontFamily));
-  document.querySelectorAll('.font-size-select').forEach((s) => (s.value = String(state.activeFontSize)));
+
+  document.querySelectorAll('.font-size-select').forEach((s) => {
+    const strVal = String(state.activeFontSize);
+    let existingOpt = Array.from(s.options).find((o) => Number(o.value) === Number(state.activeFontSize));
+    if (!existingOpt) {
+      const customOpt = document.createElement('option');
+      customOpt.value = strVal;
+      customOpt.textContent = `${strVal} pt`;
+      s.insertBefore(customOpt, s.firstChild);
+    }
+    s.value = strVal;
+  });
+
   document.querySelectorAll('.bold-toggle-btn').forEach((btn) => {
     const isDesktop = btn.closest('aside') !== null;
     if (isDesktop) {
@@ -50,14 +62,15 @@ function getBaselineCandidatesForCurrentPage(excludeId = null) {
   const candidates = [...(state.pageTextBaselines || [])];
   for (const ann of state.annotations) {
     if (ann.page === state.currentPage && ann.id !== excludeId) {
-      candidates.push(ann.pdfY + ann.fontSize * BASELINE_RATIO);
+      const effPt = getEffectiveFontPt(ann.fontFamily || 'Sarabun', ann.fontSize);
+      candidates.push(ann.pdfY + effPt * BASELINE_RATIO);
     }
   }
   return candidates;
 }
 
-function snapBaselineY(rawTopPdfY, fontSize, excludeId = null) {
-  const rawBaseline = rawTopPdfY + fontSize * BASELINE_RATIO;
+function snapBaselineY(rawTopPdfY, effectiveFontPt, excludeId = null) {
+  const rawBaseline = rawTopPdfY + effectiveFontPt * BASELINE_RATIO;
   if (!state.showGuidelines) {
     return { pdfY: Math.max(0, rawTopPdfY), baselineY: rawBaseline, snapped: false };
   }
@@ -77,7 +90,7 @@ function snapBaselineY(rawTopPdfY, fontSize, excludeId = null) {
 
   if (closestBaseline !== null) {
     return {
-      pdfY: Math.max(0, closestBaseline - fontSize * BASELINE_RATIO),
+      pdfY: Math.max(0, closestBaseline - effectiveFontPt * BASELINE_RATIO),
       baselineY: closestBaseline,
       snapped: true,
     };
@@ -132,7 +145,8 @@ function refreshGuidelineForSelected() {
   }
   const selAnn = state.annotations.find((a) => a.id === state.selectedId && a.page === state.currentPage);
   if (selAnn) {
-    const baseY = selAnn.pdfY + selAnn.fontSize * BASELINE_RATIO;
+    const effPt = getEffectiveFontPt(selAnn.fontFamily || 'Sarabun', selAnn.fontSize);
+    const baseY = selAnn.pdfY + effPt * BASELINE_RATIO;
     const candidates = getBaselineCandidatesForCurrentPage(selAnn.id);
     const isAligned = candidates.some((c) => Math.abs(c - baseY) < 0.6);
     updateLiveGuidelines(selAnn.pdfX, baseY, isAligned);
@@ -183,18 +197,23 @@ function applyFontAndSizeSelection(family, isBold, fontSize = null) {
   state.activeBold = Boolean(isBold);
 
   if (fontSize !== null && !Number.isNaN(Number(fontSize))) {
-    state.activeFontSize = snapToNearestFontSize(fontSize);
+    state.activeFontSize = normalizeFontSizeValue(fontSize);
   }
 
   const sel = state.annotations.find((a) => a.id === state.selectedId);
   if (sel) {
-    const oldBaselineY = sel.pdfY + sel.fontSize * BASELINE_RATIO;
+    const oldEffPt = getEffectiveFontPt(sel.fontFamily || 'Sarabun', sel.fontSize);
+    const oldBaselineY = sel.pdfY + oldEffPt * BASELINE_RATIO;
+
     sel.fontFamily = validFamily;
     sel.bold = state.activeBold;
     if (fontSize !== null && !Number.isNaN(Number(fontSize))) {
       sel.fontSize = state.activeFontSize;
-      sel.pdfY = Math.max(0, oldBaselineY - sel.fontSize * BASELINE_RATIO);
     }
+
+    const newEffPt = getEffectiveFontPt(sel.fontFamily, sel.fontSize);
+    sel.pdfY = Math.max(0, oldBaselineY - newEffPt * BASELINE_RATIO);
+
     renderAnnotationsOverlay();
     renderAnnotationSidebar();
     scheduleSaveWorkspace();
@@ -202,9 +221,14 @@ function applyFontAndSizeSelection(family, isBold, fontSize = null) {
   syncAllControlsUI();
 }
 
+function stepFontSize(deltaPt) {
+  const nextSize = normalizeFontSizeValue(state.activeFontSize + deltaPt);
+  applyFontAndSizeSelection(state.activeFontFamily, state.activeBold, nextSize);
+  showToast(`ขนาดตัวอักษร: ${nextSize} pt`);
+}
+
 function syncStyleControlsToSelected(ann) {
-  const snappedSize = snapToNearestFontSize(ann.fontSize);
-  state.activeFontSize = snappedSize;
+  state.activeFontSize = normalizeFontSizeValue(ann.fontSize);
   state.activeColor = ann.color;
   state.activeFontFamily = AVAILABLE_FONTS.includes(ann.fontFamily) ? ann.fontFamily : 'Sarabun';
   state.activeBold = Boolean(ann.bold);
@@ -455,6 +479,9 @@ function renderAnnotationsOverlay() {
   const pageAnns = state.annotations.filter((a) => a.page === state.currentPage);
   for (const ann of pageAnns) {
     const isSelected = ann.id === state.selectedId;
+    const family = ann.fontFamily || 'Sarabun';
+    const effPt = getEffectiveFontPt(family, ann.fontSize);
+
     const box = document.createElement('div');
     box.className = `annotation-box rounded-xs ${isSelected ? 'selected' : ''} ${isMoveMode ? 'move-mode-active' : ''}`;
     box.style.left = `${ann.pdfX * state.scale}px`;
@@ -465,10 +492,10 @@ function renderAnnotationsOverlay() {
     input.value = ann.text;
     input.placeholder = 'พิมพ์ข้อความ...';
     input.className = 'annotation-input';
-    input.style.fontFamily = `'${ann.fontFamily || 'Sarabun'}', 'Inter', sans-serif`;
+    input.style.fontFamily = getCssFontStack(family);
     input.style.fontWeight = ann.bold ? '700' : '400';
-    input.style.fontSize = `${ann.fontSize * state.scale}px`;
-    input.style.height = `${ann.fontSize * state.scale}px`;
+    input.style.fontSize = `${effPt * state.scale}px`;
+    input.style.height = `${effPt * state.scale}px`;
     input.style.color = ann.color;
     input.style.width = `${Math.max(6, ann.text.length + 1.5)}ch`;
 
@@ -488,7 +515,6 @@ function renderAnnotationsOverlay() {
       refreshGuidelineForSelected();
     });
 
-    // Double-click in Move mode switches back to Text editing on this box
     box.addEventListener('dblclick', (e) => {
       e.stopPropagation();
       if (state.toolMode === 'move') {
@@ -502,13 +528,11 @@ function renderAnnotationsOverlay() {
       }
     });
 
-    // Red dashed baseline marker right underneath text baseline
     const baselineTick = document.createElement('div');
     baselineTick.className = 'annotation-baseline-tick';
-    baselineTick.style.top = `${ann.fontSize * BASELINE_RATIO * state.scale}px`;
+    baselineTick.style.top = `${effPt * BASELINE_RATIO * state.scale}px`;
     baselineTick.style.display = isSelected && state.showGuidelines ? 'block' : 'none';
 
-    // Real interactive drag handle pill above selected text box
     const dragHandle = document.createElement('button');
     dragHandle.type = 'button';
     dragHandle.className = 'annotation-drag-handle';
@@ -539,6 +563,7 @@ function renderAnnotationsOverlay() {
       const startY = e.clientY;
       const origPdfX = ann.pdfX;
       const origPdfY = ann.pdfY;
+      const currentEffPt = getEffectiveFontPt(ann.fontFamily || 'Sarabun', ann.fontSize);
 
       function onPointerMove(ev) {
         const dx = (ev.clientX - startX) / state.scale;
@@ -546,7 +571,7 @@ function renderAnnotationsOverlay() {
         const rawX = Math.max(0, origPdfX + dx);
         const rawY = Math.max(0, origPdfY + dy);
 
-        const snapRes = snapBaselineY(rawY, ann.fontSize, ann.id);
+        const snapRes = snapBaselineY(rawY, currentEffPt, ann.id);
         ann.pdfX = rawX;
         ann.pdfY = snapRes.pdfY;
 
@@ -569,12 +594,10 @@ function renderAnnotationsOverlay() {
       captureTarget.addEventListener('pointercancel', onPointerUp);
     }
 
-    // Dragging from the top handle works in ANY mode
     dragHandle.addEventListener('pointerdown', (e) => {
       startDraggingBox(e, dragHandle);
     });
 
-    // Clicking/dragging the box itself: in Move mode drags immediately even over text
     box.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       state.selectedId = ann.id;
@@ -811,7 +834,7 @@ function setToolMode(mode) {
   renderAnnotationsOverlay();
 }
 
-// --- Page Manager Modal UI (Thumbnails, Reorder, Duplicate, Delete, Cross-File Copy) ---
+// --- Page Manager Modal UI ---
 
 async function renderPageManagerGrid() {
   const grid = document.getElementById('currentPagesGrid');

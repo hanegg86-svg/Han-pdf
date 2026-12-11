@@ -4,6 +4,8 @@ if (typeof pdfjsLib !== 'undefined') {
 }
 
 const AVAILABLE_FONTS = [
+  'Angsana New',
+  'Cordia New',
   'Sarabun',
   'Noto Serif Thai',
   'Charmonman',
@@ -15,10 +17,31 @@ const AVAILABLE_FONTS = [
   'Chakra Petch',
 ];
 
-const AVAILABLE_FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64];
+const AVAILABLE_FONT_SIZES = [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32, 36, 48, 64];
 
 // Baseline ratio calibrated for Thai fonts (Ascent from top of 1.0 line-height box to text baseline)
 const BASELINE_RATIO = 0.80;
+
+// Angsana New and Cordia New have smaller x-height/cap-height per pt (~0.74x) compared to modern Thai web fonts
+const FONT_VISUAL_SCALE = {
+  'Angsana New': 0.74,
+  'Cordia New': 0.74,
+};
+
+function getEffectiveFontPt(family, nominalPt) {
+  const ratio = FONT_VISUAL_SCALE[family] || 1.0;
+  return Math.round(nominalPt * ratio * 100) / 100;
+}
+
+function getCssFontStack(family) {
+  if (family === 'Angsana New') {
+    return "'Angsana New', 'Noto Serif Thai', 'Sarabun', serif";
+  }
+  if (family === 'Cordia New') {
+    return "'Cordia New', 'Sarabun', 'Prompt', sans-serif";
+  }
+  return `'${family || 'Sarabun'}', 'Inter', sans-serif`;
+}
 
 const state = {
   pdfBytes: null,
@@ -31,6 +54,7 @@ const state = {
   prevModeBeforeSpace: null,
   showGuidelines: true,    // Toggle for live alignment guidelines & baseline snap
   pageTextBaselines: [],   // Sorted unique Y coordinates (in top-down PDF pt) of original text baselines
+  pageTextSamples: [],     // Extracted { text, fontSize, fontFamily, y } from PDF.js for AI calibration
   activeColor: '#111827',
   activeFontSize: 16,
   activeFontFamily: 'Sarabun',
@@ -50,6 +74,10 @@ const state = {
 };
 
 const FONT_URLS = {
+  'Angsana New|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notoserifthai/NotoSerifThai%5Bwdth%2Cwght%5D.ttf',
+  'Angsana New|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notoserifthai/NotoSerifThai%5Bwdth%2Cwght%5D.ttf',
+  'Cordia New|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/sarabun/Sarabun-Regular.ttf',
+  'Cordia New|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/sarabun/Sarabun-Bold.ttf',
   'Sarabun|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/sarabun/Sarabun-Regular.ttf',
   'Sarabun|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/sarabun/Sarabun-Bold.ttf',
   'Noto Serif Thai|regular': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notoserifthai/NotoSerifThai%5Bwdth%2Cwght%5D.ttf',
@@ -205,6 +233,13 @@ function snapToNearestFontSize(rawSize) {
   );
 }
 
+function normalizeFontSizeValue(rawSize) {
+  const num = Number(rawSize);
+  if (Number.isNaN(num)) return 16;
+  const clamped = Math.min(72, Math.max(6, num));
+  return Math.round(clamped * 2) / 2; // allows 0.5pt increments
+}
+
 async function getFontBytes(family, isBold) {
   const weight = isBold ? 'bold' : 'regular';
   const key = `${family}|${weight}`;
@@ -238,12 +273,14 @@ async function preloadThaiFont() {
 
 function mapPdfFontToThaiFamily(rawName) {
   const lower = (rawName || '').toLowerCase();
+  if (lower.includes('angsana')) return 'Angsana New';
+  if (lower.includes('cordia')) return 'Cordia New';
   if (lower.includes('charmonman') || lower.includes('script') || lower.includes('cursive')) return 'Charmonman';
   if (lower.includes('sriracha') || lower.includes('hand')) return 'Sriracha';
   if (lower.includes('chakra') || lower.includes('mono') || lower.includes('courier') || lower.includes('tech')) return 'Chakra Petch';
   if (lower.includes('ibm') || lower.includes('plex') || lower.includes('roboto') || lower.includes('inter')) return 'IBM Plex Sans Thai';
   if (lower.includes('mitr')) return 'Mitr';
-  if (lower.includes('serif') || lower.includes('angsana') || lower.includes('cordia') || lower.includes('times') || lower.includes('browallia')) return 'Noto Serif Thai';
+  if (lower.includes('serif') || lower.includes('times') || lower.includes('browallia')) return 'Noto Serif Thai';
   if (lower.includes('prompt') || lower.includes('arial') || lower.includes('helvetica') || lower.includes('tahoma') || lower.includes('sans')) return 'Prompt';
   if (lower.includes('kanit')) return 'Kanit';
   return 'Sarabun';
@@ -261,14 +298,27 @@ async function detectFontFromCurrentPage(applySelection = false) {
 
     const rawBaselines = [];
     const sizeCounts = {};
+    const extractedSamples = [];
 
     for (const item of items) {
       if (!item.str || !item.str.trim() || !Array.isArray(item.transform)) continue;
       const ptHeight = Math.hypot(item.transform[2], item.transform[3]) || Math.abs(item.transform[0]);
+      const rawFontName = (styles[item.fontName]?.fontFamily || item.fontName || '').trim();
+
       if (ptHeight >= 6 && ptHeight <= 72) {
-        const snapped = snapToNearestFontSize(ptHeight);
-        sizeCounts[snapped] = (sizeCounts[snapped] || 0) + item.str.trim().length;
+        const roundedPt = Math.round(ptHeight * 2) / 2;
+        sizeCounts[roundedPt] = (sizeCounts[roundedPt] || 0) + item.str.trim().length;
+
+        if (extractedSamples.length < 25 && item.str.trim().length >= 2) {
+          extractedSamples.push({
+            text: item.str.trim().slice(0, 40),
+            fontSize: roundedPt,
+            rawFont: rawFontName,
+            y: Math.round(baseViewport.height - item.transform[5]),
+          });
+        }
       }
+
       const pdfBottomUpY = item.transform[5];
       if (typeof pdfBottomUpY === 'number') {
         const topDownBaselineY = baseViewport.height - pdfBottomUpY;
@@ -277,6 +327,8 @@ async function detectFontFromCurrentPage(applySelection = false) {
         }
       }
     }
+
+    state.pageTextSamples = extractedSamples;
 
     rawBaselines.sort((a, b) => a - b);
     const deduped = [];
@@ -321,7 +373,7 @@ async function createSamplePdfBytes() {
   page1.drawText('PDF Studio - Sample Document', {
     x: 56, y: 774, size: 20, font: fontBold, color: rgb(0.12, 0.25, 0.65)
   });
-  page1.drawText('Page 1 of 2 | Use Move mode or the blue drag handle to reposition text easily.', {
+  page1.drawText('Page 1 of 2 | Supports Angsana New, Cordia New, and 9 Thai Google Fonts.', {
     x: 56, y: 752, size: 11, font: fontReg, color: rgb(0.35, 0.42, 0.55)
   });
 
@@ -737,24 +789,36 @@ async function analyzeFontWithGemini(apiKey, targetContext) {
   const base64Img = dataUrl.split(',')[1];
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const contextNote = targetContext
-    ? `User target text context: "${targetContext}". Match font style and point size specifically for this purpose on the page.`
-    : 'Match the dominant body/form text style and point size on this page so newly added text blends naturally.';
+  // Get exact page dimensions and extracted PDF.js text layer metrics to calibrate AI size estimation
+  let pageDimensionsInfo = '595 x 842 pt (A4)';
+  if (state.pdfDocProxy) {
+    const page = await state.pdfDocProxy.getPage(state.currentPage);
+    const vp = page.getViewport({ scale: 1.0 });
+    pageDimensionsInfo = `${Math.round(vp.width)} x ${Math.round(vp.height)} pt`;
+  }
 
-  const promptText = `Analyze the typography and visual scale of text in this PDF page image (standard page height ~842 pt).
+  const samplesInfo = (state.pageTextSamples && state.pageTextSamples.length > 0)
+    ? `Measured PDF Text Layer samples on this page (exact PDF points): ${JSON.stringify(state.pageTextSamples.slice(0, 15))}`
+    : 'No embedded text layer found (scanned image PDF). Estimate visually using the page dimensions above.';
+
+  const contextNote = targetContext
+    ? `User target text context: "${targetContext}". Match the exact font family and point size of the surrounding text for this context.`
+    : 'Match the dominant body/form text family and exact point size on this page so newly added text blends seamlessly.';
+
+  const promptText = `You are a Thai typography and PDF layout specialist. Analyze this PDF page image (${pageDimensionsInfo}).
+${samplesInfo}
 ${contextNote}
-1) Choose the closest Thai Google Font from ONLY these 9 exact names:
-"Sarabun" (standard Thai document with loops),
-"Noto Serif Thai" (formal serif),
-"Charmonman" (calligraphic/ornate header),
-"Prompt" (clean modern loopless),
-"Kanit" (bold modern geometric),
-"IBM Plex Sans Thai" (corporate/technical clean),
-"Mitr" (friendly rounded),
-"Sriracha" (neat handwriting/form fill),
-"Chakra Petch" (angular/technical spec).
-2) Choose the most appropriate font size in points (pt) from ONLY these 15 exact numbers: [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64].
-Reply ONLY valid JSON: {"recommendedFont":"Sarabun","recommendedSize":16,"isBold":false,"reason":"short explanation in Thai explaining both font choice and size"}`;
+
+IMPORTANT CALIBRATION RULES FOR THAI FONTS:
+- If the document uses classic Thai office fonts (Angsana New or Cordia New), their nominal point size in Microsoft Word is typically 14–16 pt (which visually equals ~10.5–12 pt in modern fonts like Sarabun/Prompt). If you select "Angsana New" or "Cordia New", output its true Word nominal pt (e.g. 14, 15, or 16).
+- If you select modern fonts ("Sarabun", "Prompt", "Noto Serif Thai", "Kanit", "IBM Plex Sans Thai", "Mitr", "Charmonman", "Sriracha", "Chakra Petch"), output the exact matching visual pt (typically 10, 11, 12, or 13 pt for body text).
+- Rely strongly on the measured PDF Text Layer samples if available!
+
+1) Choose the closest font from ONLY these 11 exact names:
+"Angsana New", "Cordia New", "Sarabun", "Noto Serif Thai", "Charmonman", "Prompt", "Kanit", "IBM Plex Sans Thai", "Mitr", "Sriracha", "Chakra Petch".
+2) Choose the exact font size in points (pt) between 8 and 64 (0.5 pt increments allowed, e.g., 11, 11.5, 12, 12.5, 13, 14, 15, 16).
+
+Reply ONLY valid JSON: {"recommendedFont":"Angsana New","recommendedSize":15,"isBold":false,"reason":"short explanation in Thai citing the measured size and font style"}`;
 
   const resp = await fetch(endpoint, {
     method: 'POST',
@@ -780,7 +844,7 @@ Reply ONLY valid JSON: {"recommendedFont":"Sarabun","recommendedSize":16,"isBold
   const parsed = JSON.parse(rawText);
   return {
     chosenFont: AVAILABLE_FONTS.includes(parsed.recommendedFont) ? parsed.recommendedFont : 'Sarabun',
-    chosenSize: snapToNearestFontSize(parsed.recommendedSize || 16),
+    chosenSize: normalizeFontSizeValue(parsed.recommendedSize || 16),
     isBold: Boolean(parsed.isBold),
     reason: parsed.reason || '',
   };
@@ -853,22 +917,24 @@ async function exportEditedPdf() {
       }
     }
 
-    // Layer 3: Text Annotations with exact Baseline alignment
+    // Layer 3: Text Annotations with exact Baseline alignment and Angsana/Cordia visual scale parity
     for (const ann of state.annotations) {
       if (!ann.text.trim()) continue;
       const page = pages[ann.page - 1];
       if (!page) continue;
 
+      const family = ann.fontFamily || 'Sarabun';
+      const effectivePt = getEffectiveFontPt(family, ann.fontSize);
       const { height: pageHeight } = page.getSize();
-      const baselineTopDownY = ann.pdfY + ann.fontSize * BASELINE_RATIO;
+      const baselineTopDownY = ann.pdfY + effectivePt * BASELINE_RATIO;
       const pdfY = pageHeight - baselineTopDownY;
-      const fontToUse = await resolveEmbeddedFont(ann.fontFamily || 'Sarabun', Boolean(ann.bold));
+      const fontToUse = await resolveEmbeddedFont(family, Boolean(ann.bold));
 
       try {
         page.drawText(ann.text, {
           x: ann.pdfX,
           y: pdfY,
-          size: ann.fontSize,
+          size: effectivePt,
           font: fontToUse,
           color: hexToRgbNorm(ann.color),
         });

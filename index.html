@@ -26,7 +26,6 @@
       background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
       background-size: 16px 16px;
     }
-    /* Exact zero-vertical-padding text box for 1:1 Baseline parity with PDF export */
     .annotation-box {
       position: absolute;
       padding: 0;
@@ -65,12 +64,10 @@
       white-space: pre;
       cursor: text;
     }
-    /* In Move Mode, clicking anywhere on text drags the box instead of focusing input */
     .annotation-box.move-mode-active .annotation-input {
       pointer-events: none;
       cursor: grab;
     }
-    /* Real interactive drag handle pill above selected text box */
     .annotation-drag-handle {
       position: absolute;
       top: -28px;
@@ -398,11 +395,13 @@
           <span id="selectedBadgeDesktop" class="text-[11px] font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">ค่าเริ่มต้น</span>
         </div>
 
-        <!-- Font Family -->
+        <!-- Font Family (11 Fonts including Angsana New & Cordia New) -->
         <div>
-          <label class="block text-[11px] font-medium text-slate-500 mb-1">ประเภทฟอนต์ (9 แบบ)</label>
+          <label class="block text-[11px] font-medium text-slate-500 mb-1">ประเภทฟอนต์ (11 แบบ)</label>
           <select id="fontFamilyDesktop" class="font-family-select w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
-            <optgroup label="เอกสารทางการ / มีหัว">
+            <optgroup label="มาตรฐานเอกสารไทย / สำนักงาน">
+              <option value="Angsana New">Angsana New (อังสนา)</option>
+              <option value="Cordia New">Cordia New (คอร์เดีย)</option>
               <option value="Sarabun" selected>Sarabun (สารบรรณ)</option>
               <option value="Noto Serif Thai">Noto Serif (มีเชิง)</option>
               <option value="Charmonman">Charmonman (วิจิตร)</option>
@@ -420,25 +419,27 @@
           </select>
         </div>
 
-        <!-- Size & Bold Row -->
-        <div class="grid grid-cols-3 gap-2">
-          <div class="col-span-2">
+        <!-- Size, Fine Step (-/+ 0.5pt) & Bold Row -->
+        <div class="grid grid-cols-12 gap-1.5 items-end">
+          <div class="col-span-5">
             <label class="block text-[11px] font-medium text-slate-500 mb-1">ขนาด (pt)</label>
-            <select id="fontSizeDesktop" class="font-size-select w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
-              <optgroup label="ขนาดเล็ก (หมายเหตุ / ช่องแคบ)">
+            <select id="fontSizeDesktop" class="font-size-select w-full px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <optgroup label="ขนาดเล็ก">
                 <option value="8">8 pt</option>
                 <option value="9">9 pt</option>
                 <option value="10">10 pt</option>
                 <option value="11">11 pt</option>
               </optgroup>
-              <optgroup label="ขนาดมาตรฐาน (เนื้อหาทั่วไป)">
+              <optgroup label="ขนาดเอกสารทั่วไป">
                 <option value="12">12 pt</option>
+                <option value="13">13 pt</option>
                 <option value="14">14 pt</option>
+                <option value="15">15 pt</option>
                 <option value="16" selected>16 pt</option>
                 <option value="18">18 pt</option>
                 <option value="20">20 pt</option>
               </optgroup>
-              <optgroup label="ขนาดใหญ่ (หัวข้อ / ป้ายกำกับ)">
+              <optgroup label="ขนาดหัวข้อ">
                 <option value="24">24 pt</option>
                 <option value="28">28 pt</option>
                 <option value="32">32 pt</option>
@@ -448,7 +449,14 @@
               </optgroup>
             </select>
           </div>
-          <div>
+          <div class="col-span-4">
+            <label class="block text-[11px] font-medium text-slate-500 mb-1 text-center">ปรับละเอียด</label>
+            <div class="flex items-center gap-1">
+              <button type="button" data-dsize="-0.5" class="font-size-step-btn flex-1 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700" title="ลดขนาดฟอนต์ 0.5 pt">-0.5</button>
+              <button type="button" data-dsize="0.5" class="font-size-step-btn flex-1 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700" title="เพิ่มขนาดฟอนต์ 0.5 pt">+0.5</button>
+            </div>
+          </div>
+          <div class="col-span-3">
             <label class="block text-[11px] font-medium text-slate-500 mb-1">น้ำหนัก</label>
             <button type="button" class="bold-toggle-btn w-full py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition">
               B หนา
@@ -511,49 +519,41 @@
 
   <!-- Mobile Bottom Navigation Toolbar (< lg) -->
   <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-1 py-1.5 flex items-center justify-around shadow-[0_-4px_12px_rgba(15,23,42,0.06)]">
-    <!-- Hand / Pan Mode -->
     <button type="button" data-mode="pan" class="mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-xl text-slate-600 transition min-w-[42px]">
       <i data-lucide="hand" class="w-4 h-4"></i>
       <span class="text-[10px] font-medium">เลื่อนจอ</span>
     </button>
 
-    <!-- Move / Select Mode -->
     <button type="button" data-mode="move" class="mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-xl text-slate-600 transition min-w-[42px]">
       <i data-lucide="move" class="w-4 h-4 text-sky-600"></i>
       <span class="text-[10px] font-medium">ย้ายคำ</span>
     </button>
 
-    <!-- Add Text Mode -->
     <button type="button" data-mode="text" class="mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-xl bg-blue-600 text-white shadow-xs transition min-w-[42px]">
       <i data-lucide="type" class="w-4 h-4"></i>
       <span class="text-[10px] font-medium">เพิ่มคำ</span>
     </button>
 
-    <!-- Whiteout Mode -->
     <button type="button" data-mode="whiteout" class="mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-xl text-slate-600 transition min-w-[42px]">
       <i data-lucide="eraser" class="w-4 h-4"></i>
       <span class="text-[10px] font-medium">ปิดทับ</span>
     </button>
 
-    <!-- Insert Image -->
     <button type="button" class="insert-image-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition min-w-[42px]">
       <i data-lucide="image-plus" class="w-4 h-4 text-sky-600"></i>
       <span class="text-[10px] font-medium">ใส่รูป</span>
     </button>
 
-    <!-- Open Style Bottom Sheet -->
     <button id="openStyleSheetBtn" type="button" class="flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition min-w-[42px]">
       <i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-600"></i>
       <span class="text-[10px] font-medium">ฟอนต์</span>
     </button>
 
-    <!-- Open AI Modal -->
     <button id="openAiSheetBtn" type="button" class="flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition min-w-[42px]">
       <i data-lucide="wand-2" class="w-4 h-4 text-violet-600"></i>
       <span class="text-[10px] font-medium">AI</span>
     </button>
 
-    <!-- Open Layers Bottom Sheet -->
     <button id="openLayersSheetBtn" type="button" class="relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition min-w-[42px]">
       <i data-lucide="layers" class="w-4 h-4 text-slate-700"></i>
       <span class="text-[10px] font-medium">รายการ</span>
@@ -645,9 +645,11 @@
       </div>
 
       <div>
-        <label class="block text-xs font-medium text-slate-600 mb-1.5">ประเภทฟอนต์ (9 แบบ)</label>
+        <label class="block text-xs font-medium text-slate-600 mb-1.5">ประเภทฟอนต์ (11 แบบ)</label>
         <select id="fontFamilyMobile" class="font-family-select w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
-          <optgroup label="เอกสารทางการ / มีหัว">
+          <optgroup label="มาตรฐานเอกสารไทย / สำนักงาน">
+            <option value="Angsana New">Angsana New (อังสนา)</option>
+            <option value="Cordia New">Cordia New (คอร์เดีย)</option>
             <option value="Sarabun" selected>Sarabun (สารบรรณ)</option>
             <option value="Noto Serif Thai">Noto Serif (มีเชิง)</option>
             <option value="Charmonman">Charmonman (วิจิตร)</option>
@@ -665,24 +667,26 @@
         </select>
       </div>
 
-      <div class="grid grid-cols-3 gap-2.5">
-        <div class="col-span-2">
-          <label class="block text-xs font-medium text-slate-600 mb-1.5">ขนาดตัวอักษร (pt)</label>
-          <select id="fontSizeMobile" class="font-size-select w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
-            <optgroup label="ขนาดเล็ก (หมายเหตุ / ช่องแคบ)">
+      <div class="grid grid-cols-12 gap-2 items-end">
+        <div class="col-span-5">
+          <label class="block text-xs font-medium text-slate-600 mb-1.5">ขนาด (pt)</label>
+          <select id="fontSizeMobile" class="font-size-select w-full px-2.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <optgroup label="ขนาดเล็ก">
               <option value="8">8 pt</option>
               <option value="9">9 pt</option>
               <option value="10">10 pt</option>
               <option value="11">11 pt</option>
             </optgroup>
-            <optgroup label="ขนาดมาตรฐาน (เนื้อหาทั่วไป)">
+            <optgroup label="ขนาดเอกสารทั่วไป">
               <option value="12">12 pt</option>
+              <option value="13">13 pt</option>
               <option value="14">14 pt</option>
+              <option value="15">15 pt</option>
               <option value="16" selected>16 pt</option>
               <option value="18">18 pt</option>
               <option value="20">20 pt</option>
             </optgroup>
-            <optgroup label="ขนาดใหญ่ (หัวข้อ / ป้ายกำกับ)">
+            <optgroup label="ขนาดหัวข้อ">
               <option value="24">24 pt</option>
               <option value="28">28 pt</option>
               <option value="32">32 pt</option>
@@ -692,7 +696,14 @@
             </optgroup>
           </select>
         </div>
-        <div>
+        <div class="col-span-4">
+          <label class="block text-xs font-medium text-slate-600 mb-1.5 text-center">ปรับละเอียด</label>
+          <div class="flex items-center gap-1">
+            <button type="button" data-dsize="-0.5" class="font-size-step-btn flex-1 py-2.5 rounded-xl border border-slate-200 bg-slate-50 active:bg-slate-200 text-xs font-bold text-slate-700">-0.5</button>
+            <button type="button" data-dsize="0.5" class="font-size-step-btn flex-1 py-2.5 rounded-xl border border-slate-200 bg-slate-50 active:bg-slate-200 text-xs font-bold text-slate-700">+0.5</button>
+          </div>
+        </div>
+        <div class="col-span-3">
           <label class="block text-xs font-medium text-slate-600 mb-1.5">น้ำหนัก</label>
           <button type="button" class="bold-toggle-btn w-full py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold text-slate-700 transition">
             B หนา
@@ -762,7 +773,7 @@
       </div>
       <div class="p-4 space-y-3 text-xs">
         <p class="text-slate-600 leading-relaxed">
-          ส่งภาพหน้า PDF ปัจจุบันให้ AI วิเคราะห์ทั้ง <b>ประเภทฟอนต์</b>, <b>ตัวหนา</b> และ <b>ขนาด (pt)</b> ที่เหมาะสมกับเอกสารให้อัตโนมัติ
+          ส่งภาพหน้า PDF ปัจจุบันร่วมกับค่าขนาดตัวอักษรจริงจากเอกสารให้ AI วิเคราะห์ทั้ง <b>ประเภทฟอนต์ (รวม Angsana/Cordia)</b>, <b>ตัวหนา</b> และ <b>ขนาด (pt)</b> ที่ใกล้เคียงต้นฉบับที่สุด
         </p>
         <div>
           <label class="block font-medium text-slate-700 mb-1">บริบทข้อความที่จะพิมพ์ (ไม่บังคับ)</label>
