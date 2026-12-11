@@ -9,7 +9,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   const loadSampleBtn = document.getElementById('loadSampleBtn');
   const downloadBtn = document.getElementById('downloadBtn');
 
-  // --- Pointer Interaction on PDF Overlay (Pan / Whiteout / Add Text) ---
+  // --- Pointer Interaction on PDF Overlay (Pan / Move / Whiteout / Add Text) ---
   annotationLayer.addEventListener('pointerdown', (e) => {
     if (e.target !== annotationLayer) return;
 
@@ -41,11 +41,21 @@ window.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
+    // 2) Move / Select Mode: Clicking empty canvas deselects without creating new text
+    if (state.toolMode === 'move') {
+      if (state.selectedId !== null) {
+        state.selectedId = null;
+        renderAnnotationsOverlay();
+        renderAnnotationSidebar();
+      }
+      return;
+    }
+
     const rect = annotationLayer.getBoundingClientRect();
     const startX = e.clientX - rect.left;
     const startY = e.clientY - rect.top;
 
-    // 2) Whiteout Mode: Drag rectangle
+    // 3) Whiteout Mode: Drag rectangle
     if (state.toolMode === 'whiteout') {
       e.preventDefault();
       annotationLayer.setPointerCapture(e.pointerId);
@@ -104,7 +114,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
-    // 3) Text Mode: Tap/Click to insert text box (aligning baseline to tap Y and snapping if near line)
+    // 4) Text Mode: Tap/Click to insert text box (aligning baseline to tap Y and snapping if near line)
     if (state.toolMode === 'text') {
       const clickPdfX = startX / state.scale;
       const clickPdfY = startY / state.scale;
@@ -246,7 +256,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     await renderPageManagerGrid();
   });
 
-  // --- Keyboard Shortcuts for Notebook (H, T, G, Spacebar, Arrow Nudge, Delete) ---
+  // --- Keyboard Shortcuts for Notebook (H, V/M, T, G, Spacebar, Arrow Nudge, Delete) ---
   window.addEventListener('keydown', (e) => {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
 
@@ -256,6 +266,8 @@ window.addEventListener('DOMContentLoaded', async () => {
       setToolMode('pan');
     } else if (e.key === 'h' || e.key === 'H') {
       setToolMode('pan');
+    } else if (e.key === 'v' || e.key === 'V' || e.key === 'm' || e.key === 'M') {
+      setToolMode('move');
     } else if (e.key === 't' || e.key === 'T') {
       setToolMode('text');
     } else if (e.key === 'g' || e.key === 'G') {
@@ -347,7 +359,45 @@ window.addEventListener('DOMContentLoaded', async () => {
     });
   });
 
-  // --- AI Font & Size Analysis Modal (Gemini 3.5 Flash Lite) ---
+  // --- AI Font & Size Analysis Modal + Local IndexedDB API Key Storage ---
+  const geminiKeyInput = document.getElementById('geminiKeyInput');
+  const rememberApiKeyCheckbox = document.getElementById('rememberApiKeyCheckbox');
+  const apiKeySavedStatus = document.getElementById('apiKeySavedStatus');
+  const clearApiKeyBtn = document.getElementById('clearApiKeyBtn');
+
+  function updateApiKeySavedBadge(isSaved) {
+    if (!apiKeySavedStatus) return;
+    apiKeySavedStatus.classList.toggle('hidden', !isSaved);
+  }
+
+  geminiKeyInput?.addEventListener('change', async () => {
+    const val = geminiKeyInput.value.trim();
+    if (val && rememberApiKeyCheckbox?.checked) {
+      await saveGeminiApiKey(val);
+      updateApiKeySavedBadge(true);
+    }
+  });
+
+  rememberApiKeyCheckbox?.addEventListener('change', async () => {
+    const val = geminiKeyInput?.value.trim() || '';
+    if (rememberApiKeyCheckbox.checked && val) {
+      await saveGeminiApiKey(val);
+      updateApiKeySavedBadge(true);
+      showToast('บันทึก API Key ไว้ในเครื่องนี้แล้ว');
+    } else if (!rememberApiKeyCheckbox.checked) {
+      await clearGeminiApiKey();
+      updateApiKeySavedBadge(false);
+      showToast('ยกเลิกการจำ API Key ในเครื่องแล้ว');
+    }
+  });
+
+  clearApiKeyBtn?.addEventListener('click', async () => {
+    await clearGeminiApiKey();
+    if (geminiKeyInput) geminiKeyInput.value = '';
+    updateApiKeySavedBadge(false);
+    showToast('ลบ API Key ออกจากเครื่องนี้เรียบร้อย');
+  });
+
   document.getElementById('aiFontDesktopBtn')?.addEventListener('click', () => toggleAiModal(true));
   document.getElementById('openAiSheetBtn')?.addEventListener('click', () => toggleAiModal(true));
   document.getElementById('closeAiModalBtn')?.addEventListener('click', () => toggleAiModal(false));
@@ -357,11 +407,19 @@ window.addEventListener('DOMContentLoaded', async () => {
   const aiResultBox = document.getElementById('aiResultBox');
 
   runAiFontBtn?.addEventListener('click', async () => {
-    const apiKey = document.getElementById('geminiKeyInput').value.trim();
+    const apiKey = geminiKeyInput?.value.trim() || '';
     const targetContext = document.getElementById('aiTargetContextInput').value.trim();
     if (!apiKey) {
       showToast('กรุณากรอก Gemini API Key ก่อนวิเคราะห์ครับ');
       return;
+    }
+
+    if (rememberApiKeyCheckbox?.checked) {
+      await saveGeminiApiKey(apiKey);
+      updateApiKeySavedBadge(true);
+    } else {
+      await clearGeminiApiKey();
+      updateApiKeySavedBadge(false);
     }
 
     runAiFontBtn.disabled = true;
@@ -477,10 +535,17 @@ window.addEventListener('DOMContentLoaded', async () => {
     await exportEditedPdf();
   });
 
-  // --- App Startup & Workspace Restore ---
+  // --- App Startup & Workspace + Local API Key Restore ---
   preloadThaiFont();
   setToolMode('text');
   syncAllControlsUI();
+
+  const storedApiKey = await loadGeminiApiKey();
+  if (storedApiKey && geminiKeyInput) {
+    geminiKeyInput.value = storedApiKey;
+    if (rememberApiKeyCheckbox) rememberApiKeyCheckbox.checked = true;
+    updateApiKeySavedBadge(true);
+  }
 
   const saved = await loadSavedWorkspace();
   if (saved && saved.pdfBytes) {

@@ -27,7 +27,7 @@ const state = {
   currentPage: 1,
   totalPages: 1,
   scale: 1.2,
-  toolMode: 'text',        // 'pan' | 'text' | 'whiteout'
+  toolMode: 'text',        // 'pan' | 'move' | 'text' | 'whiteout'
   prevModeBeforeSpace: null,
   showGuidelines: true,    // Toggle for live alignment guidelines & baseline snap
   pageTextBaselines: [],   // Sorted unique Y coordinates (in top-down PDF pt) of original text baselines
@@ -70,22 +70,65 @@ const FONT_URLS = {
   'Chakra Petch|bold': 'https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/chakrapetch/ChakraPetch-Bold.ttf',
 };
 
-// --- IndexedDB Persistence ---
+// --- IndexedDB Persistence (Workspace & Local Settings) ---
 const DB_NAME = 'PDFStudioWorkspaceDB';
+const DB_VERSION = 2;
 const DB_STORE = 'workspace';
+const SETTINGS_STORE = 'settings';
 
 function openWorkspaceDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(DB_STORE)) {
         db.createObjectStore(DB_STORE);
       }
+      if (!db.objectStoreNames.contains(SETTINGS_STORE)) {
+        db.createObjectStore(SETTINGS_STORE);
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+}
+
+async function saveGeminiApiKey(apiKey) {
+  try {
+    const db = await openWorkspaceDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(SETTINGS_STORE, 'readwrite');
+      tx.objectStore(SETTINGS_STORE).put(apiKey, 'geminiApiKey');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (_) {}
+}
+
+async function loadGeminiApiKey() {
+  try {
+    const db = await openWorkspaceDB();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(SETTINGS_STORE, 'readonly');
+      const req = tx.objectStore(SETTINGS_STORE).get('geminiApiKey');
+      req.onsuccess = () => resolve(req.result || '');
+      req.onerror = () => resolve('');
+    });
+  } catch (_) {
+    return '';
+  }
+}
+
+async function clearGeminiApiKey() {
+  try {
+    const db = await openWorkspaceDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(SETTINGS_STORE, 'readwrite');
+      tx.objectStore(SETTINGS_STORE).delete('geminiApiKey');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (_) {}
 }
 
 let saveTimer = null;
@@ -216,7 +259,6 @@ async function detectFontFromCurrentPage(applySelection = false) {
     const items = textContent.items || [];
     const fontNames = Object.values(styles).map((st) => st.fontFamily).filter(Boolean);
 
-    // Extract original text baseline Y positions (top-down PDF pt) for magnetic baseline snapping
     const rawBaselines = [];
     const sizeCounts = {};
 
@@ -227,7 +269,6 @@ async function detectFontFromCurrentPage(applySelection = false) {
         const snapped = snapToNearestFontSize(ptHeight);
         sizeCounts[snapped] = (sizeCounts[snapped] || 0) + item.str.trim().length;
       }
-      // item.transform[5] is bottom-up PDF baseline Y
       const pdfBottomUpY = item.transform[5];
       if (typeof pdfBottomUpY === 'number') {
         const topDownBaselineY = baseViewport.height - pdfBottomUpY;
@@ -237,7 +278,6 @@ async function detectFontFromCurrentPage(applySelection = false) {
       }
     }
 
-    // Deduplicate baselines within 1.5pt tolerance
     rawBaselines.sort((a, b) => a - b);
     const deduped = [];
     for (const y of rawBaselines) {
@@ -281,7 +321,7 @@ async function createSamplePdfBytes() {
   page1.drawText('PDF Studio - Sample Document', {
     x: 56, y: 774, size: 20, font: fontBold, color: rgb(0.12, 0.25, 0.65)
   });
-  page1.drawText('Page 1 of 2 | Use Guidelines to snap text baselines accurately.', {
+  page1.drawText('Page 1 of 2 | Use Move mode or the blue drag handle to reposition text easily.', {
     x: 56, y: 752, size: 11, font: fontReg, color: rgb(0.35, 0.42, 0.55)
   });
 
@@ -813,7 +853,7 @@ async function exportEditedPdf() {
       }
     }
 
-    // Layer 3: Text Annotations with exact Baseline alignment (1:1 parity with on-screen red baseline)
+    // Layer 3: Text Annotations with exact Baseline alignment
     for (const ann of state.annotations) {
       if (!ann.text.trim()) continue;
       const page = pages[ann.page - 1];

@@ -188,7 +188,6 @@ function applyFontAndSizeSelection(family, isBold, fontSize = null) {
 
   const sel = state.annotations.find((a) => a.id === state.selectedId);
   if (sel) {
-    // Keep the exact same baseline Y when changing font size
     const oldBaselineY = sel.pdfY + sel.fontSize * BASELINE_RATIO;
     sel.fontFamily = validFamily;
     sel.bold = state.activeBold;
@@ -293,6 +292,8 @@ function renderAnnotationsOverlay() {
   const annotationLayer = document.getElementById('annotationLayer');
   if (!annotationLayer) return;
   annotationLayer.innerHTML = '';
+
+  const isMoveMode = state.toolMode === 'move';
 
   // Layer 1: Whiteout boxes (bottom)
   const pageWhiteouts = state.whiteouts.filter((w) => w.page === state.currentPage);
@@ -450,12 +451,12 @@ function renderAnnotationsOverlay() {
     annotationLayer.appendChild(imgBox);
   }
 
-  // Layer 3: Text annotations (top) — zero vertical padding so baseline matches PDF export 1:1
+  // Layer 3: Text annotations (top)
   const pageAnns = state.annotations.filter((a) => a.page === state.currentPage);
   for (const ann of pageAnns) {
     const isSelected = ann.id === state.selectedId;
     const box = document.createElement('div');
-    box.className = `annotation-box rounded-xs ${isSelected ? 'selected' : ''}`;
+    box.className = `annotation-box rounded-xs ${isSelected ? 'selected' : ''} ${isMoveMode ? 'move-mode-active' : ''}`;
     box.style.left = `${ann.pdfX * state.scale}px`;
     box.style.top = `${ann.pdfY * state.scale}px`;
 
@@ -487,22 +488,39 @@ function renderAnnotationsOverlay() {
       refreshGuidelineForSelected();
     });
 
+    // Double-click in Move mode switches back to Text editing on this box
+    box.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      if (state.toolMode === 'move') {
+        setToolMode('text');
+        renderAnnotationsOverlay();
+        const targetBox = annotationLayer.querySelector(`.annotation-box.selected .annotation-input`);
+        if (targetBox) {
+          targetBox.focus();
+          targetBox.select();
+        }
+      }
+    });
+
     // Red dashed baseline marker right underneath text baseline
     const baselineTick = document.createElement('div');
     baselineTick.className = 'annotation-baseline-tick';
     baselineTick.style.top = `${ann.fontSize * BASELINE_RATIO * state.scale}px`;
     baselineTick.style.display = isSelected && state.showGuidelines ? 'block' : 'none';
 
-    const dragPill = document.createElement('span');
-    dragPill.className = 'absolute -top-5 left-0 px-1.5 h-4 rounded bg-blue-600 text-white text-[10px] font-semibold flex items-center gap-0.5 shadow-sm pointer-events-none';
-    dragPill.innerHTML = '&#10021; ลากย้าย';
-    dragPill.style.display = isSelected ? 'flex' : 'none';
+    // Real interactive drag handle pill above selected text box
+    const dragHandle = document.createElement('button');
+    dragHandle.type = 'button';
+    dragHandle.className = 'annotation-drag-handle';
+    dragHandle.title = 'กดค้างแล้วลากเพื่อย้ายข้อความ';
+    dragHandle.innerHTML = '&#10021; ลากย้าย';
+    dragHandle.style.display = isSelected ? 'flex' : 'none';
 
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.innerHTML = '&times;';
     delBtn.title = 'ลบข้อความนี้';
-    delBtn.className = 'absolute -top-5 -right-3 w-6 h-6 rounded-full bg-rose-600 text-white text-xs font-bold leading-none flex items-center justify-center shadow-md hover:bg-rose-700';
+    delBtn.className = 'absolute -top-7 -right-3 w-6 h-6 rounded-full bg-rose-600 text-white text-xs font-bold leading-none flex items-center justify-center shadow-md hover:bg-rose-700 z-30';
     delBtn.style.display = isSelected ? 'flex' : 'none';
     delBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
     delBtn.addEventListener('click', (e) => {
@@ -510,17 +528,13 @@ function renderAnnotationsOverlay() {
       deleteAnnotation(ann.id);
     });
 
-    box.addEventListener('pointerdown', (e) => {
+    function startDraggingBox(e, captureTarget) {
       e.stopPropagation();
+      e.preventDefault();
       state.selectedId = ann.id;
       syncStyleControlsToSelected(ann);
 
-      if (e.target === input) {
-        refreshGuidelineForSelected();
-        return;
-      }
-
-      box.setPointerCapture(e.pointerId);
+      captureTarget.setPointerCapture(e.pointerId);
       const startX = e.clientX;
       const startY = e.clientY;
       const origPdfX = ann.pdfX;
@@ -542,20 +556,44 @@ function renderAnnotationsOverlay() {
       }
 
       function onPointerUp() {
-        box.removeEventListener('pointermove', onPointerMove);
-        box.removeEventListener('pointerup', onPointerUp);
-        box.removeEventListener('pointercancel', onPointerUp);
+        captureTarget.removeEventListener('pointermove', onPointerMove);
+        captureTarget.removeEventListener('pointerup', onPointerUp);
+        captureTarget.removeEventListener('pointercancel', onPointerUp);
         renderAnnotationsOverlay();
         renderAnnotationSidebar();
         scheduleSaveWorkspace();
       }
 
-      box.addEventListener('pointermove', onPointerMove);
-      box.addEventListener('pointerup', onPointerUp);
-      box.addEventListener('pointercancel', onPointerUp);
+      captureTarget.addEventListener('pointermove', onPointerMove);
+      captureTarget.addEventListener('pointerup', onPointerUp);
+      captureTarget.addEventListener('pointercancel', onPointerUp);
+    }
+
+    // Dragging from the top handle works in ANY mode
+    dragHandle.addEventListener('pointerdown', (e) => {
+      startDraggingBox(e, dragHandle);
     });
 
-    box.appendChild(dragPill);
+    // Clicking/dragging the box itself: in Move mode drags immediately even over text
+    box.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      state.selectedId = ann.id;
+      syncStyleControlsToSelected(ann);
+
+      if (state.toolMode === 'move') {
+        startDraggingBox(e, box);
+        return;
+      }
+
+      if (e.target === input) {
+        refreshGuidelineForSelected();
+        return;
+      }
+
+      startDraggingBox(e, box);
+    });
+
+    box.appendChild(dragHandle);
     box.appendChild(input);
     box.appendChild(baselineTick);
     box.appendChild(delBtn);
@@ -729,17 +767,21 @@ function setToolMode(mode) {
     const isTarget = btn.dataset.mode === mode;
     const isMobileNav = btn.closest('nav') !== null;
 
+    const activeBg =
+      mode === 'whiteout' ? 'bg-rose-600' :
+      mode === 'pan' ? 'bg-slate-800' :
+      mode === 'move' ? 'bg-sky-600' :
+      'bg-blue-600';
+
     if (isMobileNav) {
       if (isTarget) {
-        const bgClass = mode === 'whiteout' ? 'bg-rose-600' : mode === 'pan' ? 'bg-slate-800' : 'bg-blue-600';
-        btn.className = `mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-xl ${bgClass} text-white shadow-xs transition min-w-[46px]`;
+        btn.className = `mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-xl ${activeBg} text-white shadow-xs transition min-w-[42px]`;
       } else {
-        btn.className = 'mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-2 rounded-xl text-slate-600 transition min-w-[46px]';
+        btn.className = 'mode-btn flex flex-col items-center justify-center gap-0.5 py-1.5 px-1.5 rounded-xl text-slate-600 transition min-w-[42px]';
       }
     } else {
       if (isTarget) {
-        const bgClass = mode === 'whiteout' ? 'bg-rose-600' : mode === 'pan' ? 'bg-slate-800' : 'bg-blue-600';
-        btn.className = `mode-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition ${bgClass} text-white shadow-xs`;
+        btn.className = `mode-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition ${activeBg} text-white shadow-xs`;
       } else {
         btn.className = 'mode-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg transition text-slate-700 hover:bg-white/70';
       }
@@ -748,20 +790,25 @@ function setToolMode(mode) {
 
   const annotationLayer = document.getElementById('annotationLayer');
   const modeHintText = document.getElementById('modeHintText');
-  if (!annotationLayer || !modeHintText) return;
+  if (annotationLayer && modeHintText) {
+    annotationLayer.classList.remove('cursor-crosshair-add', 'cursor-hand-pan', 'cursor-move-select', 'panning');
 
-  annotationLayer.classList.remove('cursor-crosshair-add', 'cursor-hand-pan', 'panning');
-
-  if (mode === 'pan') {
-    annotationLayer.classList.add('cursor-hand-pan');
-    modeHintText.textContent = 'โหมดรูปมือ: ลากนิ้วหรือเมาส์เพื่อเลื่อนหน้ากระดาษได้อิสระ';
-  } else if (mode === 'whiteout') {
-    annotationLayer.classList.add('cursor-crosshair-add');
-    modeHintText.textContent = 'โหมดปิดทับ: ลากคลุมข้อความเดิมเพื่อสร้างกรอบสีขาวปิดทับ';
-  } else {
-    annotationLayer.classList.add('cursor-crosshair-add');
-    modeHintText.textContent = 'โหมดข้อความ: แตะหรือคลิกบนกระดาษ (เส้นแดงคือฐานตัวอักษร)';
+    if (mode === 'pan') {
+      annotationLayer.classList.add('cursor-hand-pan');
+      modeHintText.textContent = 'โหมดรูปมือ: ลากนิ้วหรือเมาส์เพื่อเลื่อนหน้ากระดาษได้อิสระ';
+    } else if (mode === 'move') {
+      annotationLayer.classList.add('cursor-move-select');
+      modeHintText.textContent = 'โหมดย้ายข้อความ: กดลากที่ข้อความได้ทั้งกล่อง (ดับเบิลคลิกเพื่อแก้คำ)';
+    } else if (mode === 'whiteout') {
+      annotationLayer.classList.add('cursor-crosshair-add');
+      modeHintText.textContent = 'โหมดปิดทับ: ลากคลุมข้อความเดิมเพื่อสร้างกรอบสีขาวปิดทับ';
+    } else {
+      annotationLayer.classList.add('cursor-crosshair-add');
+      modeHintText.textContent = 'โหมดเพิ่มข้อความ: แตะหรือคลิกบนกระดาษเพื่อพิมพ์ข้อความใหม่';
+    }
   }
+
+  renderAnnotationsOverlay();
 }
 
 // --- Page Manager Modal UI (Thumbnails, Reorder, Duplicate, Delete, Cross-File Copy) ---
