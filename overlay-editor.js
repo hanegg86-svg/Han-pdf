@@ -475,7 +475,7 @@ function renderAnnotationsOverlay() {
     annotationLayer.appendChild(imgBox);
   }
 
-  // Layer 3: Text annotations (top)
+  // Layer 3: Text annotations (top) — 1:1 WYSIWYG scale matching exported PDF
   const pageAnns = state.annotations.filter((a) => a.page === state.currentPage);
   for (const ann of pageAnns) {
     const isSelected = ann.id === state.selectedId;
@@ -497,11 +497,11 @@ function renderAnnotationsOverlay() {
     input.style.fontSize = `${effPt * state.scale}px`;
     input.style.height = `${effPt * state.scale}px`;
     input.style.color = ann.color;
-    input.style.width = `${Math.max(6, ann.text.length + 1.5)}ch`;
+    input.style.width = `${Math.max(6, ann.text.length + 2)}ch`;
 
     input.addEventListener('input', (e) => {
       ann.text = e.target.value;
-      input.style.width = `${Math.max(6, ann.text.length + 1.5)}ch`;
+      input.style.width = `${Math.max(6, ann.text.length + 2)}ch`;
       renderAnnotationSidebar();
       scheduleSaveWorkspace();
     });

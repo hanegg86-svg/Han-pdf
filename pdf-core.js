@@ -22,23 +22,18 @@ const AVAILABLE_FONT_SIZES = [8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 
 // Baseline ratio calibrated for Thai fonts (Ascent from top of 1.0 line-height box to text baseline)
 const BASELINE_RATIO = 0.80;
 
-// Angsana New and Cordia New have smaller x-height/cap-height per pt (~0.74x) compared to modern Thai web fonts
-const FONT_VISUAL_SCALE = {
-  'Angsana New': 0.74,
-  'Cordia New': 0.74,
-};
-
+// 1:1 parity between HTML preview font-size and pdf-lib drawText size
 function getEffectiveFontPt(family, nominalPt) {
-  const ratio = FONT_VISUAL_SCALE[family] || 1.0;
-  return Math.round(nominalPt * ratio * 100) / 100;
+  return Math.round((Number(nominalPt) || 16) * 100) / 100;
 }
 
+// Render preview using the exact same web font family that pdf-lib embeds into the exported PDF
 function getCssFontStack(family) {
   if (family === 'Angsana New') {
-    return "'Angsana New', 'Noto Serif Thai', 'Sarabun', serif";
+    return "'Noto Serif Thai', 'Sarabun', serif";
   }
   if (family === 'Cordia New') {
-    return "'Cordia New', 'Sarabun', 'Prompt', sans-serif";
+    return "'Sarabun', 'Prompt', sans-serif";
   }
   return `'${family || 'Sarabun'}', 'Inter', sans-serif`;
 }
@@ -237,7 +232,7 @@ function normalizeFontSizeValue(rawSize) {
   const num = Number(rawSize);
   if (Number.isNaN(num)) return 16;
   const clamped = Math.min(72, Math.max(6, num));
-  return Math.round(clamped * 2) / 2; // allows 0.5pt increments
+  return Math.round(clamped * 2) / 2;
 }
 
 async function getFontBytes(family, isBold) {
@@ -373,7 +368,7 @@ async function createSamplePdfBytes() {
   page1.drawText('PDF Studio - Sample Document', {
     x: 56, y: 774, size: 20, font: fontBold, color: rgb(0.12, 0.25, 0.65)
   });
-  page1.drawText('Page 1 of 2 | Supports Angsana New, Cordia New, and 9 Thai Google Fonts.', {
+  page1.drawText('Page 1 of 2 | 1:1 WYSIWYG Preview and Export size parity.', {
     x: 56, y: 752, size: 11, font: fontReg, color: rgb(0.35, 0.42, 0.55)
   });
 
@@ -789,7 +784,6 @@ async function analyzeFontWithGemini(apiKey, targetContext) {
   const base64Img = dataUrl.split(',')[1];
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  // Get exact page dimensions and extracted PDF.js text layer metrics to calibrate AI size estimation
   let pageDimensionsInfo = '595 x 842 pt (A4)';
   if (state.pdfDocProxy) {
     const page = await state.pdfDocProxy.getPage(state.currentPage);
@@ -809,16 +803,15 @@ async function analyzeFontWithGemini(apiKey, targetContext) {
 ${samplesInfo}
 ${contextNote}
 
-IMPORTANT CALIBRATION RULES FOR THAI FONTS:
-- If the document uses classic Thai office fonts (Angsana New or Cordia New), their nominal point size in Microsoft Word is typically 14–16 pt (which visually equals ~10.5–12 pt in modern fonts like Sarabun/Prompt). If you select "Angsana New" or "Cordia New", output its true Word nominal pt (e.g. 14, 15, or 16).
-- If you select modern fonts ("Sarabun", "Prompt", "Noto Serif Thai", "Kanit", "IBM Plex Sans Thai", "Mitr", "Charmonman", "Sriracha", "Chakra Petch"), output the exact matching visual pt (typically 10, 11, 12, or 13 pt for body text).
-- Rely strongly on the measured PDF Text Layer samples if available!
+CRITICAL SIZE RULE:
+- Output the EXACT visual point size (pt) that matches the rendered glyph height in the PDF (typically 10, 11, 12, 13, or 14 pt for body text, or 16–20 pt for headings).
+- Use the measured PDF Text Layer samples directly if available!
 
 1) Choose the closest font from ONLY these 11 exact names:
 "Angsana New", "Cordia New", "Sarabun", "Noto Serif Thai", "Charmonman", "Prompt", "Kanit", "IBM Plex Sans Thai", "Mitr", "Sriracha", "Chakra Petch".
 2) Choose the exact font size in points (pt) between 8 and 64 (0.5 pt increments allowed, e.g., 11, 11.5, 12, 12.5, 13, 14, 15, 16).
 
-Reply ONLY valid JSON: {"recommendedFont":"Angsana New","recommendedSize":15,"isBold":false,"reason":"short explanation in Thai citing the measured size and font style"}`;
+Reply ONLY valid JSON: {"recommendedFont":"Sarabun","recommendedSize":12,"isBold":false,"reason":"short explanation in Thai citing the measured size and font style"}`;
 
   const resp = await fetch(endpoint, {
     method: 'POST',
@@ -917,7 +910,7 @@ async function exportEditedPdf() {
       }
     }
 
-    // Layer 3: Text Annotations with exact Baseline alignment and Angsana/Cordia visual scale parity
+    // Layer 3: Text Annotations with exact 1:1 size and Baseline parity with preview
     for (const ann of state.annotations) {
       if (!ann.text.trim()) continue;
       const page = pages[ann.page - 1];
